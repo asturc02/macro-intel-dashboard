@@ -75,3 +75,106 @@ def fetch_leveraged_positioning(
     df["net"] = df["long"] - df["short"]
     df["net_pct_oi"] = (df["net"] / df["oi"].where(df["oi"] != 0) * 100.0)
     return df
+
+
+_FULL_COLUMNS: tuple[str, ...] = (
+    "lev_net", "am_net", "dealer_net", "oi",
+)
+
+
+def _empty_full() -> pd.DataFrame:
+    """Empty full-category positioning DataFrame."""
+    return pd.DataFrame(columns=list(_FULL_COLUMNS))
+
+
+def fetch_tff_full(contract_market_name: str, weeks: int = 300) -> pd.DataFrame:
+    """Fetch all TFF trader categories for one contract (report generator).
+
+    Args:
+        contract_market_name: Exact CFTC ``contract_market_name``.
+        weeks: Weekly reports to request (~300 ≈ 5.7 years, covers 3Y & 5Y).
+
+    Returns:
+        Date-indexed (ascending) DataFrame with net positions ``lev_net`` (Leveraged
+        Funds), ``am_net`` (Asset Managers), ``dealer_net`` (Dealers) and ``oi``
+        (open interest). Empty on failure.
+    """
+    params = {
+        "$select": ("report_date_as_yyyy_mm_dd,lev_money_positions_long,"
+                    "lev_money_positions_short,asset_mgr_positions_long,"
+                    "asset_mgr_positions_short,dealer_positions_long_all,"
+                    "dealer_positions_short_all,open_interest_all"),
+        "$where": f"contract_market_name='{contract_market_name}'",
+        "$order": "report_date_as_yyyy_mm_dd DESC",
+        "$limit": weeks,
+    }
+    try:
+        rows = requests.get(config.CFTC_TFF_URL, params=params,
+                            headers=_HEADERS, timeout=_T).json()
+    except (requests.RequestException, ValueError):
+        return _empty_full()
+    if not isinstance(rows, list):
+        return _empty_full()
+
+    records: list[tuple] = []
+    for r in rows:
+        try:
+            date = pd.Timestamp(r["report_date_as_yyyy_mm_dd"])
+            lev = float(r["lev_money_positions_long"]) - float(r["lev_money_positions_short"])
+            am = float(r["asset_mgr_positions_long"]) - float(r["asset_mgr_positions_short"])
+            deal = float(r["dealer_positions_long_all"]) - float(r["dealer_positions_short_all"])
+            oi = float(r["open_interest_all"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        records.append((date, lev, am, deal, oi))
+    if not records:
+        return _empty_full()
+    df = pd.DataFrame(records,
+                      columns=["date", "lev_net", "am_net", "dealer_net", "oi"])
+    return df.set_index("date").sort_index()
+
+
+def fetch_usd_index(weeks: int = 300) -> pd.DataFrame:
+    """Fetch ICE US Dollar Index positioning from the CFTC Legacy report.
+
+    The USD Index has no TFF contract, so the Legacy report is used: its
+    **non-commercial** category is the large-speculator proxy (mapped to
+    ``lev_net`` for a uniform schema) and **commercial** is mapped to
+    ``dealer_net``. Asset-Manager detail is unavailable (``am_net`` is NaN). This
+    Socrata resource holds ~2022→present, so USD 5Y ranges fall back to available
+    history — flagged in the report.
+
+    Returns:
+        Same schema as :func:`fetch_tff_full` (``am_net`` all NaN). Empty on failure.
+    """
+    params = {
+        "$select": ("report_date_as_yyyy_mm_dd,noncomm_positions_long_all,"
+                    "noncomm_positions_short_all,comm_positions_long_all,"
+                    "comm_positions_short_all,open_interest_all"),
+        "$where": "market_and_exchange_names='USD INDEX - ICE FUTURES U.S.'",
+        "$order": "report_date_as_yyyy_mm_dd DESC",
+        "$limit": weeks,
+    }
+    try:
+        rows = requests.get(config.CFTC_LEGACY_URL, params=params,
+                            headers=_HEADERS, timeout=_T).json()
+    except (requests.RequestException, ValueError):
+        return _empty_full()
+    if not isinstance(rows, list):
+        return _empty_full()
+
+    records: list[tuple] = []
+    for r in rows:
+        try:
+            date = pd.Timestamp(r["report_date_as_yyyy_mm_dd"])
+            spec = float(r["noncomm_positions_long_all"]) - float(r["noncomm_positions_short_all"])
+            comm = float(r["comm_positions_long_all"]) - float(r["comm_positions_short_all"])
+            oi = float(r["open_interest_all"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        records.append((date, spec, float("nan"), comm, oi))
+    if not records:
+        return _empty_full()
+    df = pd.DataFrame(records,
+                      columns=["date", "lev_net", "am_net", "dealer_net", "oi"])
+    return df.set_index("date").sort_index()

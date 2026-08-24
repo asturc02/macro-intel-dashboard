@@ -21,6 +21,7 @@ import streamlit as st
 
 import abs_au
 import cftc
+import cot_analytics
 import config
 import fred
 import fx
@@ -28,7 +29,7 @@ import metrics
 import national
 import utils
 
-BUILD_MARKER = "build: macro-intel v24 (private: CFTC COT leveraged-fund positioning)"
+BUILD_MARKER = "build: macro-intel v26 (COT report Phase 2 — optional Claude narrative)"
 
 st.set_page_config(
     page_title="Macro Intelligence Dashboard",
@@ -294,6 +295,24 @@ def get_au_cpi_yoy() -> pd.Series:
 def get_cot(contract: str) -> pd.DataFrame:
     """Cached CFTC leveraged-fund positioning history for one TFF contract."""
     return cftc.fetch_leveraged_positioning(contract)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_cot_full(contract: str) -> pd.DataFrame:
+    """Cached full-category (Lev/AM/Dealer) TFF positioning for the report."""
+    return cftc.fetch_tff_full(contract)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_usd_index() -> pd.DataFrame:
+    """Cached ICE US Dollar Index positioning (Legacy non-commercial proxy)."""
+    return cftc.fetch_usd_index()
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_usd_pair(currency: str) -> pd.Series:
+    """Cached recent daily USD/<currency> spot series (for the Tue→now delta)."""
+    return fx.fetch_usd_pair(currency, days=30)
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
@@ -1882,7 +1901,14 @@ def module_private(api_key: str, snap: pd.DataFrame) -> None:
         f"Unlocked via **{unlock}** — this tab never appears on the public deploy "
         "for anyone else."
     )
-    module_cot()
+    view = st.segmented_control(
+        "View", ["Positioning dashboard", "📋 COT Report"],
+        default="Positioning dashboard", key="private_view",
+    )
+    if view == "📋 COT Report":
+        module_cot_report()
+    else:
+        module_cot()
 
 
 def module_cot() -> None:
@@ -1988,9 +2014,323 @@ def module_cot() -> None:
 
     st.caption(
         "Source: CFTC Public Reporting (Socrata), TFF futures-only, Leveraged "
-        "Funds. Positioning is a contrarian-at-extremes gauge, not a timing "
-        "signal. NZD has no reportable COT contract, so it is omitted."
+        "Funds. Positioning is a contrarian-at-extremes gauge, not a timing signal."
     )
+
+
+def _cot_report_rows() -> tuple[list[dict], pd.Timestamp | None]:
+    """Fetch and assemble the per-currency metrics rows for the COT report.
+
+    Pulls the ICE USD Index (Legacy) plus every TFF currency, runs each through
+    the deterministic engine, and attaches the spot Tue→now move.
+
+    Returns:
+        ``(rows, as_of)`` — the metrics rows (USD first) and the latest report date.
+    """
+    rows: list[dict] = []
+    dates: list[pd.Timestamp] = []
+
+    def _spot(ccy: str, as_of: pd.Timestamp | None) -> tuple[float | None, float | None]:
+        s = get_usd_pair(ccy)
+        if s.empty:
+            return None, None
+        now = float(s.iloc[-1])
+        if as_of is None:
+            return now, None
+        prior = s[s.index <= as_of]
+        if prior.empty:
+            return now, None
+        base = float(prior.iloc[-1])
+        return now, (round((now / base - 1) * 100, 2) if base else None)
+
+    # USD (ICE Dollar Index, Legacy non-commercial proxy).
+    udf = get_usd_index()
+    if not udf.empty:
+        as_of = udf.index[-1]
+        dates.append(as_of)
+        oi_1w = ((udf["oi"].iloc[-1] / udf["oi"].iloc[-2] - 1) * 100
+                 if len(udf) > 1 and udf["oi"].iloc[-2] else None)
+        row = cot_analytics.build_row(
+            "USD", udf["lev_net"], None, None,
+            float(udf["dealer_net"].iloc[-1]), float(udf["oi"].iloc[-1]), oi_1w)
+        row["is_usd"] = True
+        rows.append(row)
+
+    for ccy, contract in config.COT_CONTRACTS.items():
+        df = get_cot_full(contract)
+        if df.empty:
+            continue
+        as_of = df.index[-1]
+        dates.append(as_of)
+        am_1w = (float(df["am_net"].iloc[-1] - df["am_net"].iloc[-2])
+                 if len(df) > 1 else None)
+        oi_1w = ((df["oi"].iloc[-1] / df["oi"].iloc[-2] - 1) * 100
+                 if len(df) > 1 and df["oi"].iloc[-2] else None)
+        row = cot_analytics.build_row(
+            ccy, df["lev_net"], float(df["am_net"].iloc[-1]), am_1w,
+            float(df["dealer_net"].iloc[-1]), float(df["oi"].iloc[-1]), oi_1w)
+        spot_now, spot_chg = _spot(ccy, as_of)
+        row["spot_now"], row["spot_chg"] = spot_now, spot_chg
+        rows.append(row)
+
+    return rows, (max(dates) if dates else None)
+
+
+def _flow_read(r: dict) -> str:
+    """One-line Hedge-Funds-vs-Asset-Managers flow read for a currency."""
+    lev = r.get("net")
+    am = r.get("am_net")
+    if lev is None:
+        return "No positioning data."
+    lev_side = "long" if lev > 0 else "short"
+    if am is None or pd.isna(am):
+        return (f"Speculators net **{lev_side} {abs(lev):,.0f}** "
+                "(Asset-Manager split n/a for the USD index).")
+    am_side = "long" if am > 0 else "short"
+    align = "aligned" if (lev > 0) == (am > 0) else "diverging"
+    return (f"Hedge funds net **{lev_side} {abs(lev):,.0f}**; asset managers net "
+            f"**{am_side} {abs(am):,.0f}** — *{align}*.")
+
+
+def _cot_report_markdown(rows: list[dict], cs: dict, as_of: pd.Timestamp | None) -> str:
+    """Render the full report as a shareable Markdown desk note."""
+    d = as_of.date().isoformat() if as_of is not None else "n/a"
+    out = [f"# Institutional COT Positioning Report — {d}", "",
+           "## 1. Executive Summary & Carry-Trade Health",
+           f"- **Macro stance:** {cs['regime']}",
+           f"- **Carry Stress Index:** {cs['score']}/100 "
+           f"(funders {cs['funder_crowd']}, targets {cs['target_crowd']})",
+           f"- {cs['verdict']}", "",
+           "## 2. Institutional Positioning",
+           "| CCY | Lev Net | 1W | 4W | OI Δ% | 3Y %ile | 3Y Z | Scenario |",
+           "| :-- | --: | --: | --: | --: | --: | --: | :-- |"]
+    for r in rows:
+        if r.get("net") is None:
+            continue
+        out.append(
+            f"| {r['ccy']} | {r['net']:,.0f} | {(r.get('net_1w') or 0):+,.0f} | "
+            f"{(r.get('net_4w') or 0):+,.0f} | {(r.get('oi_1w_pct') or 0):+.1f} | "
+            f"{r.get('percentile_3y')} | {r.get('zscore_3y')} | {r['table_scenario']} |")
+    out += ["", "## 3. Scenario Analysis & Bias"]
+    for r in rows:
+        if r.get("net") is None:
+            continue
+        out += [f"### {r['ccy']} — {r['scenario']} ({r['band']}, {r.get('percentile_3y')}th pct)",
+                f"- Flow: {_flow_read(r).replace('**','').replace('*','')}",
+                f"- Bias: {r['bias'].replace('**','').replace('*','')}", ""]
+    out += ["## 4. Educational Capsule & Limitations",
+            "- **Leveraged Funds** = hedge funds/CTAs (momentum). **Asset Managers** "
+            "= structural real-money. **Dealers** = sell-side hedgers — do not follow "
+            "their net for momentum.",
+            "- **3-day lag:** data is Tuesday's close, released Friday. If a "
+            "high-impact event (NFP/CPI/central bank) hit Wed–Fri, discount the "
+            "reading and wait for confirmation.",
+            "- **Extremes (>90th / <10th pct)** are a risk-management trigger to "
+            "stop *adding* leverage to a crowded trend — not an immediate reversal "
+            "signal.",
+            "- USD = ICE Dollar Index (Legacy non-commercials); its 5Y range is "
+            "limited to available history (~2022+). NOK has no COT contract.",
+            "", "_Source: CFTC Commitments of Traders (Socrata). Educational — not "
+            "investment advice._"]
+    return "\n".join(out)
+
+
+def _cot_llm_narrative(
+    rows: list[dict], cs: dict, as_of: pd.Timestamp | None
+) -> tuple[str | None, str | None]:
+    """Optional Phase-2 Claude narrative, grounded strictly in the computed facts.
+
+    Sends only the deterministic metrics to Claude and asks for prose that cites
+    them — Claude never invents numbers; the rule-based report remains the source
+    of truth. Degrades gracefully: returns ``(None, reason)`` when no API key is
+    configured, the SDK is missing, or the call fails.
+
+    Args:
+        rows: The per-currency metrics rows.
+        cs: The carry-stress summary.
+        as_of: Latest report date.
+
+    Returns:
+        ``(markdown, None)`` on success, else ``(None, reason)``.
+    """
+    if not config.ANTHROPIC_API_KEY:
+        return None, "no ANTHROPIC_API_KEY configured"
+    try:
+        import anthropic
+    except ImportError:
+        return None, "anthropic package not installed"
+
+    facts = {
+        "report_date": as_of.date().isoformat() if as_of is not None else None,
+        "carry_stress": cs,
+        "currencies": [{k: r.get(k) for k in (
+            "ccy", "net", "net_1w", "net_4w", "percentile_3y", "zscore_3y",
+            "band", "scenario", "oi_trend")} for r in rows],
+    }
+    system = (
+        "You are a senior FX macro strategist writing a concise institutional desk "
+        "note on CFTC futures positioning. Use ONLY the figures in the provided "
+        "JSON — never invent, round away, or alter a number, and never introduce a "
+        "currency not present. Ground every claim in the data. Tone: analytical, "
+        "institutional, focused on capital flows and carry. Output GitHub-flavored "
+        "Markdown, tight and skimmable. This is educational, not investment advice."
+    )
+    user = (
+        "Write exactly two short sections from this positioning data:\n\n"
+        "**Market Read** — 3–4 sentences on global risk appetite and carry-trade "
+        "health, explicitly citing the carry stress score and the crowded legs.\n\n"
+        "**Desk Calls** — one crisp bullet per currency with a directional bias "
+        "consistent with its scenario and percentile.\n\n"
+        f"DATA:\n```json\n{json.dumps(facts, default=str)}\n```"
+    )
+    try:
+        client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+        resp = client.messages.create(
+            model="claude-opus-5",
+            max_tokens=2000,
+            output_config={"effort": "low"},
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        text = "".join(b.text for b in resp.content if b.type == "text").strip()
+        return (text or None), (None if text else "empty response")
+    except Exception as exc:  # keep the optional feature from ever crashing the tab
+        return None, f"{exc.__class__.__name__}"
+
+
+def module_cot_report() -> None:
+    """Render the deterministic institutional COT positioning report (Phase 1).
+
+    A desk-grade research note built entirely from rule-based analytics over the
+    CFTC feed: an executive summary with a carry-trade stress index, a positioning
+    table, per-currency scenario diagnosis with an actionable bias, and an
+    educational capsule. Exportable as Markdown or JSON.
+    """
+    st.markdown("## 📋 Institutional COT Positioning Report")
+    st.caption(
+        "Desk-grade, rule-based read of CFTC positioning (TFF Leveraged Funds + "
+        "Asset Managers + Dealers; USD via the ICE Dollar Index). Every number is "
+        "reproducible from the feed — no black box."
+    )
+
+    with st.spinner("Pulling CFTC positioning…"):
+        rows, as_of = _cot_report_rows()
+    resolved = [r for r in rows if r.get("net") is not None]
+    if not resolved:
+        st.info("CFTC positioning did not resolve — the weekly feed may be busy.")
+        return
+    cs = cot_analytics.carry_stress(resolved)
+    d = as_of.date().isoformat() if as_of is not None else "n/a"
+
+    # --- Optional Phase-2: Claude-written narrative (grounded in the facts) --
+    if config.ANTHROPIC_API_KEY:
+        if st.toggle("✨ Polish with Claude (AI strategist narrative)", key="cot_llm"):
+            with st.spinner("Claude is writing the desk note…"):
+                narrative, err = _cot_llm_narrative(resolved, cs, as_of)
+            if narrative:
+                st.markdown(narrative)
+                st.caption("✨ AI narrative, grounded strictly in the figures below "
+                           "(Claude adds no numbers). The rule-based report follows.")
+                st.divider()
+            else:
+                st.warning(f"Claude polish unavailable ({err}). Showing the "
+                           "rule-based report only.")
+    else:
+        st.caption("💡 Optional: set `ANTHROPIC_API_KEY` (env locally, Streamlit "
+                   "secret online) to unlock a ✨ Claude-written strategist "
+                   "narrative on top of this deterministic report.")
+
+    # --- Module 1: Executive summary & carry health ------------------------
+    st.markdown("### 1 · Executive Summary & Carry-Trade Health")
+    st.caption(f"Latest report: **{d}** (Tuesday close, released Friday).")
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Macro stance", cs["regime"].split(" (")[0])
+    m2.metric("Carry Stress Index", f"{cs['score']:.0f} / 100" if cs["score"] is not None else "n/a")
+    crowded = sorted((r for r in resolved if r.get("percentile_3y") is not None),
+                     key=lambda r: abs((r["percentile_3y"] or 50) - 50), reverse=True)
+    if crowded:
+        top = crowded[0]
+        m3.metric("Most stretched", top["ccy"], f"{top['percentile_3y']:.0f}th pct")
+    st.markdown(f"**Carry read.** {cs['verdict']}  \n"
+                f"Funding legs crowding **{cs['funder_crowd']}/100**, target legs "
+                f"**{cs['target_crowd']}/100** (funders {', '.join(cot_analytics.FUNDERS)}; "
+                f"targets {', '.join(cot_analytics.TARGETS)}).")
+
+    # --- Module 2: Positioning table ---------------------------------------
+    st.markdown("### 2 · Institutional Positioning")
+    tbl = pd.DataFrame([{
+        "CCY": r["ccy"],
+        "Lev Net": r["net"],
+        "1W Δ": r.get("net_1w"),
+        "4W Δ": r.get("net_4w"),
+        "OI Δ%": r.get("oi_1w_pct"),
+        "3Y %ile": r.get("percentile_3y"),
+        "3Y Z": r.get("zscore_3y"),
+        "Scenario": r["table_scenario"],
+    } for r in resolved])
+    st.dataframe(
+        tbl, use_container_width=True, hide_index=True,
+        column_config={
+            "Lev Net": st.column_config.NumberColumn("Lev Net", format="%d"),
+            "1W Δ": st.column_config.NumberColumn("1W Δ", format="%+d"),
+            "4W Δ": st.column_config.NumberColumn("4W Δ", format="%+d"),
+            "OI Δ%": st.column_config.NumberColumn("OI Δ%", format="%+.1f%%"),
+            "3Y %ile": st.column_config.NumberColumn("3Y %ile", format="%.0f"),
+            "3Y Z": st.column_config.NumberColumn("3Y Z", format="%+.2f"),
+        },
+    )
+    st.caption(
+        "**Scenario:** Accumulation = fresh capital extends the trend · Crowded = "
+        "3Y extreme (>85 / <15) · Unwind = position cut against the trend · "
+        "Covering = move without OI support · Neutral = consolidating."
+    )
+
+    # --- Module 3: Per-currency scenario matrix ----------------------------
+    st.markdown("### 3 · Scenario Analysis & Actionable Bias")
+    for r in resolved:
+        head = f"{r['ccy']} · {r['scenario']} · {r.get('percentile_3y')}th pct"
+        with st.expander(head):
+            st.markdown(f"- **Flow:** {_flow_read(r)}")
+            st.markdown(f"- **OI trend:** {r['oi_trend']}")
+            if r.get("spot_chg") is not None:
+                st.markdown(f"- **Spot (Tue→now):** {r['spot_chg']:+.2f}% "
+                            "(move since the COT cutoff — mind the 3-day lag).")
+            st.markdown(f"- **Bias:** {r['bias']}")
+
+    # --- Module 4: Educational capsule -------------------------------------
+    st.markdown("### 4 · Educational Capsule & Data Limitations")
+    st.markdown(
+        "- **Who's who.** *Leveraged Funds* (hedge funds/CTAs) are momentum, "
+        "short-to-medium term. *Asset Managers* are structural real-money (pensions/"
+        "insurers). *Dealers* hedge balance sheets — **don't** follow their net for "
+        "momentum.\n"
+        "- **The 3-day lag.** COT captures **Tuesday's** close but prints **Friday** "
+        "3:30pm ET. If NFP/CPI or a central-bank decision landed Wed–Fri, discount "
+        "the reading and wait for the next print to confirm.\n"
+        "- **Using extremes.** A percentile **>90%** is **not** an instant short — "
+        "it's a risk-management trigger to **stop adding leverage** to a crowded "
+        "trend. Extremes can persist; they mark risk, not timing.\n"
+        "- **Data notes.** USD = ICE Dollar Index (Legacy *non-commercials*, a "
+        "category proxy); its 5Y range is limited to ~2022+. NOK has no COT contract."
+    )
+
+    # --- Export ------------------------------------------------------------
+    st.divider()
+    md = _cot_report_markdown(resolved, cs, as_of)
+    payload = {"generated_at": datetime.datetime.now(datetime.timezone.utc)
+               .isoformat(timespec="seconds"), "report_date": d,
+               "carry_stress": cs, "currencies": resolved}
+    e1, e2 = st.columns(2)
+    with e1:
+        st.download_button("⬇️  Download report (Markdown)", data=md,
+                           file_name=f"cot_report_{d}.md", mime="text/markdown",
+                           use_container_width=True)
+    with e2:
+        st.download_button("⬇️  Download data (JSON)",
+                           data=json.dumps(payload, indent=2, ensure_ascii=False,
+                                           default=str),
+                           file_name=f"cot_report_{d}.json",
+                           mime="application/json", use_container_width=True)
 
 
 def module_health(api_key: str, snap: pd.DataFrame) -> None:

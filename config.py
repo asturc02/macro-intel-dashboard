@@ -52,6 +52,10 @@ ESTAT_APP_ID: str | None = os.getenv("ESTAT_APP_ID")
 APP_MODE: str = (os.getenv("APP_MODE") or "cloud").strip().lower()
 PRIVATE_PASSWORD: str | None = os.getenv("PRIVATE_PASSWORD")
 
+# Optional Anthropic API key — enables the COT report's optional "✨ Polish with
+# Claude" AI narrative (Phase 2). Absent → the report stays fully rule-based.
+ANTHROPIC_API_KEY: str | None = os.getenv("ANTHROPIC_API_KEY")
+
 # --- FRED API ---------------------------------------------------------------
 FRED_BASE_URL: str = "https://api.stlouisfed.org/fred/series/observations"
 FRED_RELEASE_DATES_URL: str = "https://api.stlouisfed.org/fred/release/dates"
@@ -78,16 +82,24 @@ FRANKFURTER_BASE_URL: str = "https://api.frankfurter.app"
 # category (hedge funds / CTAs). ISO currency -> exact CFTC contract_market_name.
 # NZD has no reportable COT contract, so it is absent.
 CFTC_TFF_URL: str = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
+# CFTC Legacy (futures-only) — used for the ICE US Dollar Index, which has no TFF
+# contract; the report reads its non-commercial category as the spec proxy.
+CFTC_LEGACY_URL: str = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
+USD_INDEX_CONTRACT: str = "USD INDEX - ICE FUTURES U.S."
 COT_CONTRACTS: dict[str, str] = {
-    "JPY": "JAPANESE YEN",
     "EUR": "EURO FX",
+    "JPY": "JAPANESE YEN",
     "GBP": "BRITISH POUND",
     "AUD": "AUSTRALIAN DOLLAR",
+    "NZD": "NZ DOLLAR",
     "CAD": "CANADIAN DOLLAR",
     "BRL": "BRAZILIAN REAL",
     "CHF": "SWISS FRANC",
     "MXN": "MEXICAN PESO",
 }
+# Carry-trade legs for the report's stress index.
+COT_FUNDERS: tuple[str, ...] = ("JPY", "CHF", "EUR")
+COT_TARGETS: tuple[str, ...] = ("BRL", "MXN", "AUD")
 
 # --- Caching ----------------------------------------------------------------
 BASE_DIR: Path = Path(__file__).resolve().parent
