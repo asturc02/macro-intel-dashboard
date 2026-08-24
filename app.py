@@ -20,6 +20,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import abs_au
+import cftc
 import config
 import fred
 import fx
@@ -27,7 +28,7 @@ import metrics
 import national
 import utils
 
-BUILD_MARKER = "build: macro-intel v21 (Argentina policy rate + unemployment live)"
+BUILD_MARKER = "build: macro-intel v24 (private: CFTC COT leveraged-fund positioning)"
 
 st.set_page_config(
     page_title="Macro Intelligence Dashboard",
@@ -287,6 +288,12 @@ def get_cross_spot(base: str, quote: str) -> float | None:
 def get_au_cpi_yoy() -> pd.Series:
     """Cached Australian CPI YoY from the ABS national feed (no key needed)."""
     return abs_au.fetch_cpi_yoy()
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_cot(contract: str) -> pd.DataFrame:
+    """Cached CFTC leveraged-fund positioning history for one TFF contract."""
+    return cftc.fetch_leveraged_positioning(contract)
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
@@ -595,14 +602,17 @@ def _style_fig(fig: go.Figure, height: int = 420) -> go.Figure:
     # Only reserve top space / render a title when one was actually set — this
     # avoids Plotly printing a literal "undefined" on title-less mini charts.
     has_title = bool(fig.layout.title.text)
+    # A right-hand secondary y-axis needs room for its title, or Plotly clips it.
+    y2 = getattr(fig.layout, "yaxis2", None)
+    has_y2 = bool(y2 is not None and y2.title and y2.title.text)
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(0,0,0,0)",   # inherit the card surface behind it
         plot_bgcolor="rgba(0,0,0,0)",
         height=height,
         # Extra top room so a top-right legend never collides with the title;
-        # a little right room so outside bar labels aren't clipped.
-        margin=dict(l=10, r=26, t=58 if has_title else 16, b=10),
+        # right room so outside bar labels / a secondary-axis title aren't clipped.
+        margin=dict(l=10, r=70 if has_y2 else 26, t=58 if has_title else 16, b=10),
         font=dict(family=sf_font, color=config.COLOR_TEXT_SEC, size=13),
         # Title top-LEFT, legend top-RIGHT -> they share the top band without overlap.
         legend=dict(orientation="h", yanchor="bottom", y=1.02, x=1, xanchor="right",
@@ -621,6 +631,14 @@ def _style_fig(fig: go.Figure, height: int = 420) -> go.Figure:
                      linecolor=config.COLOR_GRID)
     fig.update_yaxes(gridcolor=config.COLOR_GRID, zeroline=False,
                      linecolor=config.COLOR_GRID)
+    # Theme the secondary y-axis title/ticks so they're legible (merges with the
+    # overlaying/side settings already applied by the caller).
+    if has_y2:
+        fig.update_layout(yaxis2=dict(
+            title=dict(text=y2.title.text,
+                       font=dict(family=sf_font, color=config.COLOR_TEXT_SEC, size=13)),
+            tickfont=dict(color=config.COLOR_TEXT_SEC),
+        ))
     return fig
 
 
@@ -651,7 +669,38 @@ def render_menu() -> str:
             st.cache_data.clear()
             st.toast("Cache cleared — pulling fresh data.")
             st.rerun()
+
+        # Private access — only relevant online (local mode auto-unlocks) and
+        # only when a password has been configured.
+        if config.APP_MODE != "local" and config.PRIVATE_PASSWORD:
+            st.divider()
+            st.markdown("**🔒 Private access**")
+            if st.session_state.get("private_unlocked"):
+                st.caption("Unlocked for this session.")
+            else:
+                pw = st.text_input(
+                    "Private password", type="password",
+                    label_visibility="collapsed",
+                    placeholder="Private password…", key="private_pw",
+                )
+                if pw and pw == config.PRIVATE_PASSWORD:
+                    st.session_state["private_unlocked"] = True
+                    st.rerun()
+                elif pw:
+                    st.caption("Incorrect password.")
     return (user_key or "").strip() or (config.FRED_API_KEY or "")
+
+
+def private_access() -> bool:
+    """Whether the private section is unlocked.
+
+    Two independent gates: running in local mode (``APP_MODE=local``, set only in
+    the local environment) unlocks automatically; otherwise a correct password
+    entered in the Menu unlocks it for the session. Neither → private tab hidden.
+    """
+    if config.APP_MODE == "local":
+        return True
+    return bool(st.session_state.get("private_unlocked"))
 
 
 def render_footer() -> None:
@@ -846,6 +895,14 @@ def module_carry(snap: pd.DataFrame, api_key: str) -> None:
             "the US curve — the kind of payload a downstream notebook or service "
             "would consume. Missing data is `null`, never `NaN`."
         )
+    with st.expander("🔎  Preview / explore the JSON (interactive tree)"):
+        st.caption(
+            f"{len(summary['economies'])} economies · "
+            f"{len(summary['carry_pairs'])} carry pairs · "
+            f"{len(summary['spread_zscores'])} spreads · US curve · "
+            f"generated {summary['generated_at']}. Click nodes to expand."
+        )
+        st.json(summary, expanded=2)
 
     display_cols = [
         "Economy", "CCY", "Stance", "Policy %", "CPI YoY %", "Real Rate %",
@@ -1808,6 +1865,134 @@ def module_calendar(api_key: str) -> None:
     )
 
 
+def module_private(api_key: str, snap: pd.DataFrame) -> None:
+    """Render the private workspace (gated by local mode or a password).
+
+    A personal area that never appears on the public deploy unless unlocked. For
+    now a placeholder that documents the gating; the CFTC Commitments-of-Traders
+    positioning module is planned as its first tool.
+
+    Args:
+        api_key: Resolved FRED key.
+        snap: The cross-country snapshot (available to private tools).
+    """
+    st.subheader("🔒 Private workspace")
+    unlock = "local mode (APP_MODE=local)" if config.APP_MODE == "local" else "password"
+    st.caption(
+        f"Unlocked via **{unlock}** — this tab never appears on the public deploy "
+        "for anyone else."
+    )
+    module_cot()
+
+
+def module_cot() -> None:
+    """Render the CFTC Commitments-of-Traders leveraged-fund positioning module.
+
+    For each tracked currency future, shows how **Leveraged Funds** (hedge funds /
+    CTAs — the speculative money behind carry trades) are net positioned: net
+    contracts, net as a share of open interest, the weekly change, and a rolling
+    3-year z-score that flags crowded longs/shorts (a contrarian signal).
+    """
+    st.markdown("#### CFTC Commitments of Traders — Leveraged-Fund positioning")
+    st.caption(
+        "Weekly speculative positioning from the CFTC (Traders in Financial "
+        "Futures report, **Leveraged Funds** = hedge funds / CTAs). **Net** = long "
+        "− short; **% OI** normalizes by contract size; the **z-score** is vs the "
+        "3-year norm, so a crowded long/short stands out. Data is Tuesday's close, "
+        "released Fridays — it complements the carry view with *who's positioned "
+        "how*. Specs short JPY = yen-funded carry."
+    )
+
+    win = 3 * 52  # ~3-year rolling window on weekly data
+    rows: list[dict] = []
+    hist: dict[str, tuple[pd.DataFrame, pd.Series]] = {}
+    for ccy, contract in config.COT_CONTRACTS.items():
+        df = get_cot(contract)
+        if df.empty:
+            continue
+        z = metrics.rolling_zscore(df["net"], max(4, win))
+        z_now = float(z.iloc[-1]) if not z.dropna().empty else None
+        wk_chg = (float(df["net"].iloc[-1] - df["net"].iloc[-2])
+                  if len(df) > 1 else None)
+        rows.append({
+            "CCY": ccy, "Contract": contract,
+            "Net (contracts)": int(df["net"].iloc[-1]),
+            "Net % OI": round(float(df["net_pct_oi"].iloc[-1]), 1),
+            "Δ 1wk": int(wk_chg) if wk_chg is not None else None,
+            "Z-score": round(z_now, 2) if z_now is not None else None,
+            "Signal": metrics.zscore_label(z_now),
+        })
+        hist[ccy] = (df, z)
+
+    if not rows:
+        st.info("CFTC positioning did not resolve (the weekly feed may be busy).")
+        return
+
+    df_tbl = pd.DataFrame(rows)
+    as_of = max(d.index[-1] for d, _ in hist.values())
+    st.caption(f"Latest report: **{as_of.date().isoformat()}** (Tuesday close).")
+    st.dataframe(
+        df_tbl[["CCY", "Net (contracts)", "Net % OI", "Δ 1wk", "Z-score", "Signal"]],
+        use_container_width=True, hide_index=True,
+        column_config={
+            "Net (contracts)": st.column_config.NumberColumn("Net (contracts)", format="%d"),
+            "Net % OI": st.column_config.NumberColumn("Net % OI", format="%+.1f%%"),
+            "Δ 1wk": st.column_config.NumberColumn("Δ 1wk", format="%+d"),
+            "Z-score": st.column_config.NumberColumn(
+                "Z-score", format="%+.2f", help="Net positioning vs its 3-year norm"),
+        },
+    )
+
+    # --- Current net positioning (% of OI) by currency ---------------------
+    bar = df_tbl.sort_values("Net % OI")
+    colors = [config.COLOR_DOVE if v >= 0 else config.COLOR_HAWK for v in bar["Net % OI"]]
+    fig = go.Figure(go.Bar(
+        x=bar["Net % OI"], y=bar["CCY"], orientation="h", marker_color=colors,
+        text=[f"{v:+.1f}%" for v in bar["Net % OI"]], textposition="outside",
+    ))
+    fig.add_vline(x=0, line_color=config.COLOR_NEUTRAL, line_width=1)
+    fig.update_layout(title="Leveraged-fund net positioning (% of open interest)",
+                      xaxis_title="Net long ← 0 → net short is negative", yaxis_title="")
+    fig.update_traces(cliponaxis=False)
+    vmin, vmax = bar["Net % OI"].min(), bar["Net % OI"].max()
+    fig.update_xaxes(range=[vmin - 4, vmax + 4])
+    st.plotly_chart(_style_fig(fig, 340), use_container_width=True)
+
+    # --- Per-currency history: net positioning + z-score -------------------
+    st.markdown("###### Inspect one currency")
+    pick = st.selectbox("Currency", list(hist.keys()), key="cot_pick")
+    d, z = hist[pick]
+    start = d.index[-1] - pd.DateOffset(years=5)
+    d5 = d[d.index >= start]
+    z5 = z[z.index >= start].dropna()
+    left, right = st.columns(2)
+    with left:
+        fig = go.Figure(go.Scatter(
+            x=d5.index, y=d5["net"].values, name="Net contracts",
+            line=dict(color=config.COLOR_ACCENT, width=2),
+            fill="tozeroy", fillcolor="rgba(31,133,121,0.10)"))
+        fig.add_hline(y=0, line_color=config.COLOR_NEUTRAL, line_width=1)
+        fig.update_layout(title=f"{pick} — leveraged-fund net position",
+                          xaxis_title="Date", yaxis_title="Net (contracts)")
+        st.plotly_chart(_style_fig(fig, 320), use_container_width=True)
+    with right:
+        fig = go.Figure(go.Scatter(
+            x=z5.index, y=z5.values, name="Z-score",
+            line=dict(color=config.COLOR_ACCENT, width=2)))
+        for yv, dash in ((2, "dash"), (1, "dot"), (-1, "dot"), (-2, "dash")):
+            fig.add_hline(y=yv, line_width=1, line_dash=dash, line_color=config.COLOR_GRID)
+        fig.add_hline(y=0, line_width=1, line_color=config.COLOR_NEUTRAL)
+        fig.update_layout(title=f"{pick} — positioning z-score (3y)",
+                          xaxis_title="Date", yaxis_title="Z-score (σ)")
+        st.plotly_chart(_style_fig(fig, 320), use_container_width=True)
+
+    st.caption(
+        "Source: CFTC Public Reporting (Socrata), TFF futures-only, Leveraged "
+        "Funds. Positioning is a contrarian-at-extremes gauge, not a timing "
+        "signal. NZD has no reportable COT contract, so it is omitted."
+    )
+
+
 def module_health(api_key: str, snap: pd.DataFrame) -> None:
     """Render the Data Health panel: which FRED series resolved, latest values.
 
@@ -1900,26 +2085,32 @@ def main() -> None:
         warm_cache(api_key)          # parallel fan-out; fills the shared cache
         snap = build_snapshot(api_key)
 
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs(
-        ["Carry & Divergence", "Regime Matrix", "Yield Curves", "Spread Z-Scores",
-         "Time-Series", "Leading Indicators", "Calendar", "Data Health"]
-    )
-    with tab1:
+    labels = ["Carry & Divergence", "Regime Matrix", "Yield Curves",
+              "Spread Z-Scores", "Time-Series", "Leading Indicators", "Calendar",
+              "Data Health"]
+    show_private = private_access()
+    if show_private:
+        labels.append("🔒 Private")
+    tabs = st.tabs(labels)
+    with tabs[0]:
         module_carry(snap, api_key)
-    with tab2:
+    with tabs[1]:
         module_regime(api_key)
-    with tab3:
+    with tabs[2]:
         module_curves(api_key)
-    with tab4:
+    with tabs[3]:
         module_zscore(api_key)
-    with tab5:
+    with tabs[4]:
         module_timeseries(api_key)
-    with tab6:
+    with tabs[5]:
         module_leading(api_key)
-    with tab7:
+    with tabs[6]:
         module_calendar(api_key)
-    with tab8:
+    with tabs[7]:
         module_health(api_key, snap)
+    if show_private:
+        with tabs[8]:
+            module_private(api_key, snap)
 
     render_footer()
 
