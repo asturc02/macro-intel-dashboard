@@ -68,8 +68,12 @@ def _panel_rates(code: str, api_key: str) -> None:
             if s.empty:
                 st.info(f"{label}: no free data for {c.name}.")
                 continue
+            # Stable, position-based key (NOT per-country): lets Streamlit update
+            # the figure in place when the country changes, instead of unmounting
+            # and remounting the Plotly component — which leaves it stale inside a
+            # tab. Unique within a single render, so no duplicate-key clash.
             st.plotly_chart(_area(s, label), use_container_width=True,
-                            key=f"cd_{code}_{metric}")
+                            key=f"cd_rates_{metric}")
 
     # Headline vs core CPI where a core series exists for this economy.
     core = explorer_series(c, "core_cpi", api_key, start)
@@ -87,7 +91,7 @@ def _panel_rates(code: str, api_key: str) -> None:
         fig.update_layout(title="Headline vs core CPI (YoY, %)",
                           xaxis_title="Date", yaxis_title="%")
         st.plotly_chart(style_fig(fig, 320), use_container_width=True,
-                        key=f"cd_{code}_corecpi")
+                        key="cd_rates_corecpi")
 
 
 # --- sub-panel: yield curve -------------------------------------------------
@@ -119,7 +123,7 @@ def _panel_curve(code: str, api_key: str) -> None:
             fig.update_layout(title="US Treasury par curve — now vs 6 & 12 months ago",
                               xaxis_title="Maturity", yaxis_title="Yield (%)")
             st.plotly_chart(style_fig(fig, 360), use_container_width=True,
-                            key=f"cd_{code}_curve")
+                            key="cd_curve_par")
 
         start = utils.window_start(window_control(f"cd_curve_window_{code}", default="5Y"))
         sp = get_series(config.SPREAD_10Y_2Y, api_key, start)
@@ -133,7 +137,7 @@ def _panel_curve(code: str, api_key: str) -> None:
             fig.update_layout(title=f"10Y − 2Y spread — {latest:+.2f} pp ({state})",
                               xaxis_title="Date", yaxis_title="Spread (pp)")
             st.plotly_chart(style_fig(fig, 320), use_container_width=True,
-                            key=f"cd_{code}_spread")
+                            key="cd_curve_spread")
     else:
         start = utils.window_start(window_control(f"cd_curve_window_{code}", default="5Y"))
         s = get_series(c.y10, api_key, start)
@@ -141,7 +145,7 @@ def _panel_curve(code: str, api_key: str) -> None:
             st.info(f"No free 10Y series for {c.name}.")
         else:
             st.plotly_chart(_area(s, "10Y sovereign yield (%)", 340),
-                            use_container_width=True, key=f"cd_{code}_y10_curve")
+                            use_container_width=True, key="cd_curve_y10")
         st.caption(
             f"Only the US has a full free daily par curve (3M→30Y on FRED). For "
             f"{c.name} we show the 10Y history; a 2Y/curve-slope and a debt "
@@ -158,7 +162,7 @@ def _panel_growth(code: str, api_key: str) -> None:
         st.info(f"No free GDP series for {c.name}.")
     else:
         st.plotly_chart(_area(gdp.tail(40), "Real GDP YoY (%)", 320),
-                        use_container_width=True, key=f"cd_{code}_gdp")
+                        use_container_width=True, key="cd_growth_gdp")
     st.markdown(
         "> **Coming next (needs new data wiring):** GDP component breakdown "
         "(consumption / investment / government / net exports), retail sales & "
