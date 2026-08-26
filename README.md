@@ -1,10 +1,12 @@
 # 🌐 Macro Intelligence, Carry Trade & Yield-Curve Dashboard
 
 > A pre-open **macro cockpit** for G10 + key emerging markets: monetary-policy
-> divergence, real rates, carry-vs-USD, a volatility-adjusted carry ranking, the
-> US yield curve with its **10Y-2Y inversion** signal, US **leading indicators**,
-> a free **economic calendar**, and a **click-through country deep-dive** — all
-> from **free** data (FRED + ECB), on an iOS-styled dark dashboard.
+> divergence, real rates, carry-vs-USD, a volatility-adjusted carry ranking,
+> spread **z-scores**, a growth×inflation **regime map**, the US yield curve with
+> its **10Y-2Y inversion** signal, US **leading indicators**, a free **economic
+> calendar**, **CFTC positioning** with an optional AI-written desk note, and a
+> **country deep-dive** — all from **free** public data, on an iOS-styled dark
+> dashboard organised into three tabs.
 
 ### 🔗 Live demo → **https://macrointeldashboard.streamlit.app/**
 
@@ -15,49 +17,41 @@
 
 ---
 
-## ✨ The six modules
+## ✨ Three tabs
 
-| Tab | What it does |
-|-----|--------------|
-| **🎯 Carry & Divergence** | Sortable matrix of every economy's policy rate, CPI YoY, **real rate**, **GDP** (annualized), 10Y yield, **carry vs USD**, 10Y differential, unemployment, realized FX vol, and a **Carry/Vol** ("implied Sharpe") ranking. Each central bank is auto-classified **🦅 Hawk / ➖ Neutral / 🕊️ Dove**. **Click any row** to drill into that country. |
-| **📉 Yield Curves** | US Treasury par curve (now vs 6 & 12 months ago), the **10Y-2Y spread** with inversion shading, a cross-country 10Y bar, and a selectable multi-country 10Y overlay with a color-palette picker. |
-| **📈 Time-Series** | Overlay any metric (policy rate, CPI, unemployment, 10Y) across economies over 1Y / 2Y / 5Y / Max, with an optional **dual-axis** second metric. |
-| **📊 Leading Indicators** | US directional gauges: initial & continued **jobless claims**, **net payrolls**, plus **core PCE / PCE / PPI / CPI** YoY with a 2%-target overlay (the Fed prioritizes core PCE). |
-| **🗓️ Calendar** | Upcoming US release dates (NFP, CPI, PCE, GDP, PPI, jobless claims) from FRED's schedule, with **Add-to-Google-Calendar** links and a **Download .ics**. |
-| **🩺 Data Health** | Live panel showing exactly which FRED series resolved and their vintage — transparency by design. |
-
-### Country deep-dive
-Clicking a row in the Carry matrix opens a **TradingEconomics-style** detail view:
-a flagged header, current-value tiles, and a 2×2 grid of history charts (policy
-rate, CPI, unemployment, 10Y) over a per-country window.
+| Tab | Inside |
+|-----|--------|
+| **📋 Executive Overview** | **Board** — a read-only cross-country table (policy, real rate, CPI, **real GDP YoY**, unemployment, 10Y, 10Y-vs-US) with hawk/dove KPIs and CSV export · **Regime map** — a growth×inflation quadrant · **US calendar** — upcoming releases with Add-to-Google-Calendar + `.ics` · **Data health** — which series resolved, source & vintage. |
+| **💱 Carry & FX Analytics** | **Carry** — real-rate bar, carry-vs-vol scatter, and the cross-currency **carry-pair "implied Sharpe"** ranking · **Spread z-scores** — key macro spreads as standard-deviations-from-normal, with a visual explainer · **🔒 Positioning (COT)** *(private)* — CFTC Leveraged-Fund positioning + a deterministic institutional **COT report** with an optional, strictly grounded **Claude** narrative. |
+| **🌍 Country Deep-Dive** | **Single country** — current-value tiles + themed sub-panels (rates/prices/labour, yield curve, growth & external) per economy · **Compare metrics** — overlay any metric across economies with a normalize-to-z-score toggle · **US leading** — jobless claims, payrolls, and core-PCE/PCE/PPI/CPI gauges. |
 
 ---
 
 ## 🧱 Architecture
 
 ```
-            ┌──────────────┐
-            │   app.py     │  Streamlit UI only (layout, CSS, Plotly, 6 tabs)
-            └──────┬───────┘
-                   │ calls
-      ┌────────────┼───────────────┬───────────────┐
-      ▼            ▼               ▼               ▼
- ┌─────────┐ ┌──────────┐  ┌────────────┐  ┌──────────┐
- │ fred.py │ │  fx.py   │  │ metrics.py │  │ utils.py │
- │ series, │ │ ECB/     │  │ real rate, │  │ format / │
- │ release │ │Frankfurter│ │ stance,    │  │ colors / │
- │ dates   │ │ FX vol   │  │ carry,     │  │ windows  │
- └────┬────┘ └────┬─────┘  │ Sharpe     │  └────┬─────┘
-      │           │        └──────┬─────┘       │
-      └───────────┴───────────────┴─────────────┘
-                        ▼
-             config.py → country/series registry + theme
+   app.py                     3-tab shell (layout only)
+     │  composes
+     ├── views/               presentation — one module per surface
+     │     theme · chrome · executive · carry_fx · zscores · positioning
+     │     regime · calendar_view · health · country · timeseries · leading
+     │        │ depends on
+     └── data_engine/         data + quant assembly (single source)
+           cache.py  ── cached access to ↓
+           snapshot.py ── cross-country snapshot + macro-summary
+                    │
+   fred · fx · national · abs_au · cftc      keyless / BYO-key clients
+   metrics · cot_analytics                   pure quant logic
+   config.py                                 country/series registry + theme
 ```
 
-**Separation of concerns:** UI lives only in `app.py`; data access in `fred.py`
-/ `fx.py`; quant logic (real rates, stance, carry, Sharpe) in `metrics.py`.
-Every network failure or missing series degrades gracefully to `n/a`. Cold-start
-fetches are **fanned out across a thread pool** for a fast first load.
+**Separation of concerns:** UI lives only in `views/` + `app.py`; all data
+access and quant assembly live in `data_engine/`, which wraps the source clients
+(`fred`, `fx`, `national`, `abs_au`, `cftc`) and the pure logic (`metrics`,
+`cot_analytics`). Every network failure or missing series degrades gracefully to
+`n/a`; cold-start fetches are **fanned out across a thread pool** for a fast first
+load, and the weekly CFTC feed loads on demand. *(The earlier single-file build
+is kept as `app_legacy.py` for reference and is no longer run.)*
 
 ---
 
@@ -70,6 +64,8 @@ fetches are **fanned out across a thread pool** for a fast first load.
 | US leading indicators (claims, payrolls, PCE, PPI) | **FRED** |
 | Economic-calendar release dates | **FRED** release schedule |
 | FX rates & realized volatility | **Frankfurter** (ECB reference rates, no key) |
+| Current national CPI / policy / unemployment (where FRED froze) | **ABS** (AU), **BCB + IBGE** (BR), **StatCan** (CA), **SSB** (NO), **ONS** (UK), **e-Stat** (JP), **OECD** (NZ), **INDEC + ArgentinaDatos** (AR) |
+| CFTC positioning (COT) | **CFTC** Public Reporting (Socrata TFF + Legacy, no key) |
 
 > International coverage is intentionally **broad but shallow**. Because FRED's
 > OECD-sourced series froze several pre-computed rates/CPI (~2024–25), policy
@@ -113,15 +109,18 @@ streamlit run app.py
 ## 🛠️ Skills demonstrated
 
 - **Quantitative macro** — real rates, monetary divergence, carry vs base
-  currency, volatility-adjusted carry, curve inversion, leading indicators.
-- **API integration** — resilient REST clients for FRED (series, release dates)
-  and Frankfurter, with defensive parsing and graceful degradation.
-- **Data engineering** — pandas time-series, YoY transforms, realized-vol
-  estimation, cached parallel fan-out over ~60 series.
-- **Data visualization & UX** — interactive Plotly on a custom iOS-style theme,
-  a selectable country drill-down, and a downloadable `.ics` calendar.
-- **Python architecture** — clean module separation, type hints, Google-style
-  docstrings, environment-based config, and BYO-key security.
+  currency, volatility-adjusted carry, spread z-scores, growth×inflation regimes,
+  curve inversion, leading indicators, and CFTC positioning analytics.
+- **API integration** — resilient REST clients for a dozen free sources (FRED,
+  Frankfurter/ECB, ABS, BCB, IBGE, StatCan, SSB, ONS, e-Stat, OECD, INDEC/
+  ArgentinaDatos, CFTC), with defensive parsing and graceful degradation.
+- **AI integration** — an optional **Claude** strategist narrative on the COT
+  report, grounded strictly in the deterministic figures (the model adds no
+  numbers), built on the Anthropic SDK with lazy import + graceful fallback.
+- **Data engineering** — pandas time-series, YoY transforms, realized-vol and
+  rolling-z estimation, cached parallel fan-out, and an on-demand weekly feed.
+- **Python architecture** — a `views/` + `data_engine/` package split, type
+  hints, Google-style docstrings, environment-based config, and BYO-key security.
 
 ---
 

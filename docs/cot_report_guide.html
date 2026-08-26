@@ -1,0 +1,800 @@
+<title>Reading the COT Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+  :root {
+    --ground: #EBEEF3;
+    --surface: #FFFFFF;
+    --surface-2: #F4F6F9;
+    --ink: #15202E;
+    --ink-soft: #55657B;
+    --ink-faint: #8A97A8;
+    --accent: #0E7468;
+    --accent-ink: #0A5A50;
+    --accent-tint: #DCEBE8;
+    --on-accent: #FFFFFF;
+    --long: #16794F;
+    --short: #BE4038;
+    --warn: #A96E0C;
+    --hair: rgba(21, 32, 46, 0.12);
+    --hair-soft: rgba(21, 32, 46, 0.07);
+    --shadow: 0 1px 2px rgba(21,32,46,.06), 0 8px 28px rgba(21,32,46,.06);
+    --measure: 68ch;
+    --wide: 1060px;
+    --serif: "Newsreader", Georgia, "Times New Roman", serif;
+    --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0A0E1A;
+      --surface: #141B2B;
+      --surface-2: #1B2337;
+      --ink: #E8EDF4;
+      --ink-soft: #97A4B7;
+      --ink-faint: #667289;
+      --accent: #35B7A6;
+      --accent-ink: #5CD0C0;
+      --accent-tint: rgba(53, 183, 166, 0.14);
+      --on-accent: #08201D;
+      --long: #37C98D;
+      --short: #F1746C;
+      --warn: #E6A542;
+      --hair: rgba(255, 255, 255, 0.10);
+      --hair-soft: rgba(255, 255, 255, 0.055);
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 34px rgba(0,0,0,.34);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0A0E1A;
+    --surface: #141B2B;
+    --surface-2: #1B2337;
+    --ink: #E8EDF4;
+    --ink-soft: #97A4B7;
+    --ink-faint: #667289;
+    --accent: #35B7A6;
+    --accent-ink: #5CD0C0;
+    --accent-tint: rgba(53, 183, 166, 0.14);
+    --on-accent: #08201D;
+    --long: #37C98D;
+    --short: #F1746C;
+    --warn: #E6A542;
+    --hair: rgba(255, 255, 255, 0.10);
+    --hair-soft: rgba(255, 255, 255, 0.055);
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 34px rgba(0,0,0,.34);
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.66;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .wrap { max-width: var(--wide); margin: 0 auto; padding: 0 24px; }
+  .col { max-width: var(--measure); }
+  .col.center { margin-left: auto; margin-right: auto; }
+
+  /* ---- Masthead ---- */
+  header.mast {
+    border-bottom: 1px solid var(--hair);
+    background:
+      radial-gradient(120% 140% at 88% -20%, var(--accent-tint), transparent 60%);
+  }
+  .mast-inner { padding: 68px 0 40px; }
+  .kicker {
+    font-family: var(--mono);
+    font-size: 12px; font-weight: 600;
+    letter-spacing: 0.22em; text-transform: uppercase;
+    color: var(--accent-ink);
+    margin: 0 0 18px;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: clamp(2.1rem, 6vw, 4rem);
+    line-height: 1.04;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    margin: 0 0 20px;
+  }
+  h1 em { font-style: italic; color: var(--accent-ink); }
+  .standfirst {
+    font-family: var(--serif);
+    font-size: clamp(1.15rem, 2.4vw, 1.4rem);
+    line-height: 1.5;
+    color: var(--ink-soft);
+    max-width: 40ch;
+    margin: 0;
+  }
+  .mast-meta {
+    display: flex; flex-wrap: wrap; gap: 10px 26px;
+    margin-top: 30px;
+    font-family: var(--mono); font-size: 12.5px;
+    color: var(--ink-faint);
+  }
+  .mast-meta b { color: var(--ink-soft); font-weight: 600; }
+
+  /* ---- Contents ---- */
+  nav.toc {
+    margin: 40px 0 8px;
+    padding: 22px 26px;
+    background: var(--surface);
+    border: 1px solid var(--hair);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+  }
+  nav.toc h2 {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-faint);
+    margin: 0 0 14px;
+  }
+  .toc-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 4px 26px;
+  }
+  .toc-grid a {
+    display: flex; gap: 12px; align-items: baseline;
+    text-decoration: none; color: var(--ink);
+    padding: 7px 0; border-bottom: 1px solid var(--hair-soft);
+    transition: color .15s;
+  }
+  .toc-grid a:hover { color: var(--accent-ink); }
+  .toc-grid .n { font-family: var(--mono); font-size: 12px; color: var(--accent);
+    font-weight: 600; min-width: 1.4em; }
+
+  /* ---- Sections ---- */
+  section { padding: 46px 0; border-top: 1px solid var(--hair-soft); }
+  section:first-of-type { border-top: none; }
+  .eyebrow {
+    display: flex; align-items: center; gap: 12px;
+    font-family: var(--mono); font-size: 12px; font-weight: 600;
+    letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent-ink);
+    margin: 0 0 18px;
+  }
+  .eyebrow .num {
+    font-variant-numeric: tabular-nums;
+    background: var(--accent); color: var(--on-accent);
+    border-radius: 6px; padding: 2px 8px; font-size: 11px; letter-spacing: 0.06em;
+  }
+  h2.head {
+    font-family: var(--serif); font-weight: 500;
+    font-size: clamp(1.7rem, 3.6vw, 2.4rem); line-height: 1.12;
+    letter-spacing: -0.012em; text-wrap: balance; margin: 0 0 18px;
+  }
+  h3 {
+    font-family: var(--sans); font-weight: 600; font-size: 1.14rem;
+    letter-spacing: -0.005em; margin: 30px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  p .term { color: var(--accent-ink); font-weight: 600; }
+  strong { font-weight: 600; }
+  a { color: var(--accent-ink); }
+  .lead { font-size: 1.12rem; color: var(--ink-soft); }
+
+  ul.clean { margin: 0 0 16px; padding: 0; list-style: none; }
+  ul.clean li { position: relative; padding-left: 22px; margin-bottom: 9px; }
+  ul.clean li::before {
+    content: ""; position: absolute; left: 2px; top: 0.62em;
+    width: 7px; height: 7px; border-radius: 2px; background: var(--accent);
+  }
+
+  /* ---- Callout ---- */
+  .note {
+    background: var(--surface); border: 1px solid var(--hair);
+    border-left: 3px solid var(--accent);
+    border-radius: 12px; padding: 18px 20px; margin: 22px 0;
+    box-shadow: var(--shadow);
+  }
+  .note.warn { border-left-color: var(--warn); }
+  .note .tag {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint);
+    display: block; margin-bottom: 6px;
+  }
+  .note p:last-child { margin-bottom: 0; }
+
+  /* ---- Formula ---- */
+  .formula {
+    font-family: var(--mono); font-size: 15px; line-height: 1.9;
+    background: var(--surface-2); border: 1px solid var(--hair);
+    border-radius: 12px; padding: 16px 20px; margin: 18px 0;
+    overflow-x: auto;
+  }
+  .formula .frac { display: inline-flex; flex-direction: column; text-align: center;
+    vertical-align: middle; margin: 0 4px; }
+  .formula .frac span:first-child { border-bottom: 1.5px solid var(--ink-soft);
+    padding: 0 8px 2px; }
+  .formula .frac span:last-child { padding: 2px 8px 0; }
+  .formula b { color: var(--accent-ink); font-weight: 600; }
+
+  /* ---- Agent cards ---- */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr));
+    gap: 16px; margin: 24px 0; }
+  .card {
+    background: var(--surface); border: 1px solid var(--hair);
+    border-radius: 16px; padding: 20px; box-shadow: var(--shadow);
+    display: flex; flex-direction: column;
+  }
+  .card .role {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 4px;
+  }
+  .card h3 { margin: 0 0 4px; font-size: 1.16rem; }
+  .card .who { color: var(--ink-faint); font-size: 0.9rem; margin-bottom: 12px; }
+  .card p { font-size: 0.96rem; margin-bottom: 12px; }
+  .card .weight {
+    margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hair-soft);
+    font-family: var(--mono); font-size: 12px; color: var(--ink-soft);
+  }
+  .card .weight b { color: var(--ink); }
+  .card.lev { border-top: 3px solid var(--accent); }
+  .card.am  { border-top: 3px solid #6C6BD8; }
+  .card.deal{ border-top: 3px solid var(--ink-faint); }
+  .card.lev .role { color: var(--accent-ink); }
+  .card.am .role  { color: #6C6BD8; }
+  .card.deal .role{ color: var(--ink-faint); }
+
+  /* ---- Lifecycle strip ---- */
+  .cycle { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    margin: 24px 0; }
+  @media (max-width: 720px){ .cycle { grid-template-columns: 1fr 1fr; } }
+  .stage {
+    background: var(--surface); border: 1px solid var(--hair); border-radius: 14px;
+    padding: 16px; position: relative; box-shadow: var(--shadow);
+  }
+  .stage .s-n { font-family: var(--mono); font-size: 11px; color: var(--ink-faint);
+    letter-spacing: 0.1em; }
+  .stage h4 { font-family: var(--sans); font-size: 1rem; font-weight: 600;
+    margin: 6px 0 6px; }
+  .stage p { font-size: 0.88rem; color: var(--ink-soft); margin: 0; line-height: 1.5; }
+  .stage .oi { display: inline-block; margin-top: 10px; font-family: var(--mono);
+    font-size: 11px; padding: 2px 8px; border-radius: 20px;
+    background: var(--surface-2); color: var(--ink-soft); }
+
+  /* ---- Tables ---- */
+  .tbl-wrap { overflow-x: auto; margin: 22px 0; border: 1px solid var(--hair);
+    border-radius: 14px; box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.94rem;
+    background: var(--surface); }
+  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--hair-soft);
+    vertical-align: top; }
+  thead th { font-family: var(--mono); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint);
+    background: var(--surface-2); }
+  tbody tr:last-child td { border-bottom: none; }
+  td.mono, .num-c { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .pill { font-family: var(--mono); font-size: 11px; font-weight: 600;
+    padding: 3px 9px; border-radius: 20px; white-space: nowrap; }
+  .pill.a { background: color-mix(in srgb, var(--long) 16%, transparent); color: var(--long); }
+  .pill.b { background: color-mix(in srgb, var(--short) 16%, transparent); color: var(--short); }
+  .pill.c { background: var(--surface-2); color: var(--ink-soft); }
+  .pill.d { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+
+  /* ---- Scenario 2x2 ---- */
+  .matrix { display: grid; grid-template-columns: repeat(2,1fr); gap: 14px;
+    margin: 22px 0; }
+  @media (max-width: 640px){ .matrix { grid-template-columns: 1fr; } }
+  .quad { background: var(--surface); border: 1px solid var(--hair);
+    border-radius: 16px; padding: 20px; box-shadow: var(--shadow); }
+  .quad .qh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .quad .letter { font-family: var(--serif); font-style: italic; font-size: 1.6rem;
+    line-height: 1; color: var(--accent-ink); }
+  .quad h4 { font-family: var(--sans); font-weight: 600; font-size: 1.05rem; margin: 0; }
+  .quad p { font-size: 0.94rem; margin: 0 0 10px; color: var(--ink-soft); }
+  .quad .do { font-family: var(--mono); font-size: 12px; color: var(--ink);
+    background: var(--surface-2); border-radius: 8px; padding: 8px 11px; }
+  .quad .do b { color: var(--accent-ink); }
+
+  /* ---- Sigma scale ---- */
+  .scale { display: flex; gap: 3px; margin: 20px 0 8px; text-align: center;
+    font-family: var(--mono); font-size: 11px; font-weight: 600; color: #0d1420; }
+  .scale > div { padding: 10px 4px; border-radius: 4px; }
+  .scale .lo2 { background: #6FA8DC; border-radius: 8px 0 0 8px; flex: 1; }
+  .scale .lo1 { background: #E7B34A; flex: 1; }
+  .scale .mid { background: #9AA7B8; flex: 1.7; }
+  .scale .hi1 { background: #E7B34A; flex: 1; }
+  .scale .hi2 { background: #D9695F; border-radius: 0 8px 8px 0; flex: 1; }
+  .scale small { display:block; font-weight: 500; opacity: .85; }
+
+  /* ---- Reference list ---- */
+  .refs { display: flex; flex-direction: column; gap: 14px; margin: 24px 0; }
+  .ref { background: var(--surface); border: 1px solid var(--hair);
+    border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .ref .rtop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline;
+    margin-bottom: 4px; }
+  .ref .author { font-weight: 700; }
+  .ref .year { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
+  .ref .tagr { font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink);
+    background: var(--accent-tint); border-radius: 20px; padding: 2px 9px; }
+  .ref .title-w { font-family: var(--serif); font-style: italic; color: var(--ink);
+    font-size: 1.05rem; }
+  .ref p { font-size: 0.94rem; color: var(--ink-soft); margin: 8px 0 0; }
+
+  /* ---- Steps ---- */
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 22px 0;
+    display: flex; flex-direction: column; gap: 12px; }
+  ol.steps li { counter-increment: s; position: relative; padding-left: 52px;
+    min-height: 34px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: -2px;
+    width: 34px; height: 34px; border-radius: 10px; background: var(--accent-tint);
+    color: var(--accent-ink); font-family: var(--mono); font-weight: 600;
+    display: grid; place-items: center; }
+  ol.steps b { color: var(--ink); }
+
+  code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-2);
+    padding: 1px 6px; border-radius: 5px; border: 1px solid var(--hair-soft); }
+
+  footer { border-top: 1px solid var(--hair); margin-top: 20px; padding: 34px 0 60px; }
+  footer p { font-size: 0.9rem; color: var(--ink-faint); max-width: 60ch; }
+  a.focusable:focus-visible, .toc-grid a:focus-visible { outline: 2px solid var(--accent);
+    outline-offset: 3px; border-radius: 3px; }
+  .rule { height: 1px; background: var(--hair); border: 0; margin: 0; }
+</style>
+
+<header class="mast">
+  <div class="wrap mast-inner">
+    <p class="kicker">Field Guide · Macro Intelligence Dashboard</p>
+    <h1>Reading the <em>Commitments of Traders</em> report</h1>
+    <p class="standfirst">How speculative money builds, balances, and unwinds its
+      positions — and how to turn that into a scenario, a bias, and a check on the
+      carry trade.</p>
+    <div class="mast-meta">
+      <span><b>Source</b> CFTC · Traders in Financial Futures</span>
+      <span><b>Cadence</b> Tuesday close → Friday 3:30pm ET</span>
+      <span><b>For</b> the dashboard's 🔒 Private → COT Report</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="toc" aria-label="Contents">
+    <h2>Contents</h2>
+    <div class="toc-grid">
+      <a href="#what"><span class="n">01</span><span>What the report is</span></a>
+      <a href="#agents"><span class="n">02</span><span>The three agents</span></a>
+      <a href="#dynamics"><span class="n">03</span><span>How positions move</span></a>
+      <a href="#metrics"><span class="n">04</span><span>The three metrics</span></a>
+      <a href="#scenarios"><span class="n">05</span><span>The four scenarios</span></a>
+      <a href="#bias"><span class="n">06</span><span>From scenario to bias</span></a>
+      <a href="#carry"><span class="n">07</span><span>The carry-trade lens</span></a>
+      <a href="#lag"><span class="n">08</span><span>The three-day lag</span></a>
+      <a href="#limits"><span class="n">09</span><span>Limits &amp; honesty</span></a>
+      <a href="#use"><span class="n">10</span><span>Using the tool</span></a>
+      <a href="#reading"><span class="n">11</span><span>Who to read (theory)</span></a>
+    </div>
+  </nav>
+</div>
+
+<div class="wrap">
+
+  <section id="what">
+    <p class="eyebrow"><span class="num">01</span> The instrument</p>
+    <div class="col">
+      <h2 class="head">A weekly headcount of who owns the futures</h2>
+      <p class="lead">Every Friday the U.S. Commodity Futures Trading Commission
+        publishes how many contracts each type of trader is holding, as of the
+        previous Tuesday's close. It is not price data — it is a census of
+        <span class="term">positioning</span>: who is long, who is short, and by
+        how much.</p>
+      <p>The dashboard uses the <strong>Traders in Financial Futures (TFF)</strong>
+        report, which sorts every reportable position into four groups. Three of
+        them matter here, and the report tracks each one's <strong>net
+        position</strong> — longs minus shorts — week after week. A rising net
+        means the group is getting more bullish; a falling net, more bearish.</p>
+      <div class="note">
+        <span class="tag">The one number to internalise</span>
+        <p><strong>Net position = long contracts − short contracts.</strong>
+          Divide it by total open interest and you get <strong>% of OI</strong> —
+          the same stance expressed on a common scale, so a crowded yen trade and a
+          crowded peso trade can be compared directly.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="agents">
+    <p class="eyebrow"><span class="num">02</span> The participants</p>
+    <div class="col">
+      <h2 class="head">Three agents, three motives</h2>
+      <p>Positioning only means something once you know <em>who</em> is doing it.
+        The same net-long figure is a momentum signal from one group and a
+        structural anchor from another. Read each agent for what it is:</p>
+    </div>
+    <div class="cards">
+      <div class="card lev">
+        <span class="role">Primary signal</span>
+        <h3>Leveraged Funds</h3>
+        <div class="who">Hedge funds &amp; CTAs</div>
+        <p>Fast, speculative, momentum-driven capital. They chase trends and cut
+          fast. Their net position is the sharpest read on where short-to-medium
+          term risk appetite actually sits — and the one the report leads with.</p>
+        <div class="weight"><b>Weight:</b> the headline. Extremes here are the
+          crowding signal.</div>
+      </div>
+      <div class="card am">
+        <span class="role">Slow anchor</span>
+        <h3>Asset Managers</h3>
+        <div class="who">Pensions, insurers, real-money</div>
+        <p>Structural, benchmark-driven money that moves slowly and holds long.
+          Read it as the <em>direction of conviction</em> underneath the noise —
+          and watch when it <strong>diverges</strong> from the fast money.</p>
+        <div class="weight"><b>Weight:</b> context &amp; confirmation, not timing.</div>
+      </div>
+      <div class="card deal">
+        <span class="role">Do not follow</span>
+        <h3>Dealers</h3>
+        <div class="who">Sell-side intermediaries</div>
+        <p>Banks and market-makers hedging their books. Their net is the mechanical
+          mirror of everyone else's flow, not a directional view. Useful to see who
+          is absorbing the trade — never as a momentum signal.</p>
+        <div class="weight"><b>Weight:</b> plumbing. Informational only.</div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="note">
+        <span class="tag">The tell that matters most</span>
+        <p>When <strong>Leveraged Funds and Asset Managers agree</strong>, the move
+          has both momentum and conviction behind it. When they
+          <strong>diverge</strong> — fast money long while real-money sells into it
+          — the trend is living on borrowed time. The report flags this alignment
+          for every currency.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="dynamics">
+    <p class="eyebrow"><span class="num">03</span> The dynamics</p>
+    <div class="col">
+      <h2 class="head">How a position builds, balances, and unwinds</h2>
+      <p>A trade has a life cycle. Speculators accumulate, the position matures,
+        it gets crowded, and eventually it balances back out — sometimes gently,
+        sometimes violently. <strong>Open interest (OI)</strong> — the total number
+        of live contracts — is what tells you which phase you are in.</p>
+    </div>
+    <div class="cycle">
+      <div class="stage">
+        <span class="s-n">PHASE 01</span>
+        <h4>Accumulation</h4>
+        <p>Net position pushes further from zero as fresh money enters the trade.</p>
+        <span class="oi">Net ↑ &nbsp;·&nbsp; OI ↑</span>
+      </div>
+      <div class="stage">
+        <span class="s-n">PHASE 02</span>
+        <h4>Trend</h4>
+        <p>The position extends with OI still rising — new capital keeps confirming
+          the move.</p>
+        <span class="oi">Strong / sustained</span>
+      </div>
+      <div class="stage">
+        <span class="s-n">PHASE 03</span>
+        <h4>Crowding</h4>
+        <p>Net reaches a historic extreme. Everyone who wants the trade is in it —
+          fuel runs low.</p>
+        <span class="oi">Percentile &gt; 85 / &lt; 15</span>
+      </div>
+      <div class="stage">
+        <span class="s-n">PHASE 04</span>
+        <h4>Unwind</h4>
+        <p>The position balances back toward zero. If OI falls too, it is exit, not
+          conviction.</p>
+        <span class="oi">Net → 0 &nbsp;·&nbsp; OI ↓</span>
+      </div>
+    </div>
+    <div class="col">
+      <h3>Position vs. open interest — the confirmation test</h3>
+      <p>The single most useful habit is to read the change in net position
+        <em>against</em> the change in open interest. New capital and mere
+        book-squaring look identical on a price chart but opposite here:</p>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Net position</th><th>Open interest</th><th>Reading</th><th>What it means</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">▲ rising</td><td class="mono">▲ rising</td><td><strong>Fresh longs</strong></td><td>New money entering — the up-trend is real and funded.</td></tr>
+          <tr><td class="mono">▼ falling</td><td class="mono">▲ rising</td><td><strong>Fresh shorts</strong></td><td>New money entering the short side — down-trend funded.</td></tr>
+          <tr><td class="mono">▲ rising</td><td class="mono">▼ falling</td><td><strong>Short covering</strong></td><td>Shorts buying back — a bounce with no new conviction.</td></tr>
+          <tr><td class="mono">▼ falling</td><td class="mono">▼ falling</td><td><strong>Long liquidation</strong></td><td>Longs exiting — a fade, not fresh selling.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="col">
+      <p><strong>Rule of thumb:</strong> moves backed by <em>rising</em> OI are
+        trends; moves on <em>falling</em> OI are just the existing crowd leaving.</p>
+    </div>
+  </section>
+
+  <section id="metrics">
+    <p class="eyebrow"><span class="num">04</span> The engine</p>
+    <div class="col">
+      <h2 class="head">Three metrics turn raw contracts into meaning</h2>
+      <p>A net of −68,000 yen contracts means nothing on its own. The report
+        normalises it three ways so you can judge how <em>unusual</em> today is
+        against the currency's own history.</p>
+
+      <h3>1 · The 3-year (and 5-year) percentile</h3>
+      <p>Where does today's net sit inside its own recent range? This is the
+        classic <span class="term">COT Index</span> — 0% means the most bearish
+        the group has been in three years, 100% the most bullish.</p>
+      <div class="formula">
+        Percentile =
+        <span class="frac"><span>current net − <b>3Y&nbsp;low</b></span><span><b>3Y&nbsp;high</b> − <b>3Y&nbsp;low</b></span></span>
+        × 100
+      </div>
+      <ul class="clean">
+        <li><strong>&gt; 85%</strong> — crowded long / ceiling risk.</li>
+        <li><strong>&lt; 15%</strong> — crowded short / floor risk.</li>
+        <li><strong>15–85%</strong> — a healthy expansion zone; the trend has room.</li>
+      </ul>
+
+      <h3>2 · The 3-year z-score</h3>
+      <p>How many standard deviations today sits from the 3-year average — a
+        smoother read that rewards genuine outliers over noisy range edges.</p>
+      <div class="formula">
+        Z =
+        <span class="frac"><span>current net − <b>3Y&nbsp;mean</b></span><span><b>3Y&nbsp;std.&nbsp;dev</b></span></span>
+      </div>
+      <div class="scale" aria-hidden="true">
+        <div class="lo2">≤ −2σ<small>extreme low</small></div>
+        <div class="lo1">−2…−1σ<small>low</small></div>
+        <div class="mid">−1…+1σ<small>near normal</small></div>
+        <div class="hi1">+1…+2σ<small>high</small></div>
+        <div class="hi2">≥ +2σ<small>extreme high</small></div>
+      </div>
+
+      <h3>3 · The OI-trend confirmation</h3>
+      <p>The two-by-two from the previous section, computed automatically:
+        is this week's move <em>fresh capital</em> or just <em>covering</em>? It is
+        what separates a scenario A from a scenario C.</p>
+    </div>
+  </section>
+
+  <section id="scenarios">
+    <p class="eyebrow"><span class="num">05</span> The diagnosis</p>
+    <div class="col">
+      <h2 class="head">Four scenarios, assigned by rule</h2>
+      <p>The report combines percentile, the weekly change, and the OI test into a
+        single scenario per currency. They are checked in priority order — a
+        violent unwind is flagged before anything else, then extremes, then the
+        healthy states.</p>
+    </div>
+    <div class="matrix">
+      <div class="quad">
+        <div class="qh"><span class="letter">A</span><h4>Trend expansion</h4></div>
+        <p>Net extending <em>and</em> OI rising. Fresh capital is funding the move —
+          the trend is strong and sustained.</p>
+        <div class="do"><b>Do:</b> favour trading with the trend; buy dips in its
+          direction.</div>
+      </div>
+      <div class="quad">
+        <div class="qh"><span class="letter">B</span><h4>Crowded / reversal risk</h4></div>
+        <p>Positioning sits at a 3-year extreme (&gt; 85th or &lt; 15th percentile).
+          The trade is consensus; fuel is scarce.</p>
+        <div class="do"><b>Do:</b> stop adding; manage risk. A crowded long is not a
+          short — it is a warning.</div>
+      </div>
+      <div class="quad">
+        <div class="qh"><span class="letter">C</span><h4>Covering</h4></div>
+        <p>Net moving back toward zero while OI falls. The move lacks new capital —
+          it is the old crowd leaving, not a new trend.</p>
+        <div class="do"><b>Do:</b> fade strength; expect low follow-through.</div>
+      </div>
+      <div class="quad">
+        <div class="qh"><span class="letter">D</span><h4>Unwind / liquidation</h4></div>
+        <p>A sharp weekly move <em>against</em> the standing position — more than a
+          sixth of the net cut in a single week. A forced flush.</p>
+        <div class="do"><b>Do:</b> step aside until the liquidation settles.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="bias">
+    <p class="eyebrow"><span class="num">06</span> The output</p>
+    <div class="col">
+      <h2 class="head">From scenario to a directional bias</h2>
+      <p>Each scenario maps to a plain-language lean, stated relative to the U.S.
+        dollar. The bias is deliberately about <em>what not to do</em> as much as
+        what to do — positioning is a risk lens first, a trigger second.</p>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Scenario</th><th>Directional bias</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill a">A · Trend</span></td><td>Trade with the trend — buy dips in the prevailing direction while fresh capital confirms it.</td></tr>
+          <tr><td><span class="pill b">B · Crowded long</span></td><td>Avoid adding longs; manage risk and watch for the reversal. The edge is gone.</td></tr>
+          <tr><td><span class="pill b">B · Crowded short</span></td><td>Squeeze risk is high; avoid fresh shorts. A small catalyst can force a violent cover.</td></tr>
+          <tr><td><span class="pill d">D · Unwind</span></td><td>Specs are cutting fast — step aside until the flush is done.</td></tr>
+          <tr><td><span class="pill c">C · Covering</span></td><td>Move lacks conviction; fade strength, low follow-through.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="col">
+      <div class="note warn">
+        <span class="tag">The golden rule of extremes</span>
+        <p>A percentile above <strong>90%</strong> is <strong>not</strong> an
+          instant sell. It is a <strong>risk-management trigger</strong>: stop
+          adding leverage to a crowded trend. Extremes can persist for months —
+          they mark <em>where the risk is</em>, not <em>when it turns</em>.
+          Positioning tells you the fuel gauge, never the exact mile the car stops.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="carry">
+    <p class="eyebrow"><span class="num">07</span> The macro lens</p>
+    <div class="col">
+      <h2 class="head">Reading the carry trade through positioning</h2>
+      <p>The carry trade borrows a low-yielding <strong>funding</strong> currency
+        and buys a high-yielding <strong>target</strong> — so its footprint is
+        specs <em>short the funders</em> and <em>long the targets</em>. The report
+        watches both legs and rolls them into one <span class="term">Carry Stress
+        Index</span>.</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Leg</th><th>Currencies</th><th>Crowded when…</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Funders</strong></td><td class="mono">JPY · CHF · EUR</td><td>specs are heavily <em>short</em> (low percentile)</td></tr>
+            <tr><td><strong>Targets</strong></td><td class="mono">BRL · MXN · AUD</td><td>specs are heavily <em>long</em> (high percentile)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>When <strong>both legs are stretched at once</strong>, the carry trade is
+        crowded and one risk-off shock can force a synchronised unwind — the yen
+        rips higher, the high-yielders dump. The index scores that 0–100:</p>
+      <ul class="clean">
+        <li><strong>≥ 80</strong> — elevated carry-unwind risk; both legs crowded.</li>
+        <li><strong>55–79</strong> — carry active and extending, not yet extreme.</li>
+        <li><strong>&lt; 55</strong> — positioning light; room to build.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="lag">
+    <p class="eyebrow"><span class="num">08</span> The discipline</p>
+    <div class="col">
+      <h2 class="head">Respect the three-day lag</h2>
+      <p>The snapshot is taken <strong>Tuesday</strong> but released
+        <strong>Friday</strong> afternoon. Three trading days pass in between —
+        enough for an NFP print, a CPI number, or a central-bank decision to make
+        Tuesday's picture stale.</p>
+      <div class="note">
+        <span class="tag">Adjustment protocol</span>
+        <p>If a high-impact event landed <strong>Wednesday–Friday</strong>, discount
+          the reading in that direction and wait for the next print to confirm.
+          Positioning that looked crowded-long on Tuesday may already have been
+          flushed by Friday's close — the report just can't see it yet. Cross-check
+          the <em>spot Tue→now</em> figure the report shows for exactly this reason.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <p class="eyebrow"><span class="num">09</span> Honesty</p>
+    <div class="col">
+      <h2 class="head">What positioning can't do</h2>
+      <ul class="clean">
+        <li><strong>It lags.</strong> Best evidence (see the NY Fed study opposite)
+          is that spec positioning moves <em>with</em> the exchange rate
+          contemporaneously — it confirms and warns, it rarely leads cleanly.</li>
+        <li><strong>Extremes aren't timers.</strong> Crowded can get more crowded.
+          Every academic test of "fade the extreme" finds the edge is real but
+          weak and slow.</li>
+        <li><strong>Futures ≠ the whole market.</strong> FX is mostly OTC; futures
+          are a sample of speculative flow, not all of it.</li>
+        <li><strong>Category proxies.</strong> The USD row uses the ICE Dollar
+          Index's <em>non-commercials</em> (Legacy report), a slightly different
+          bucket than Leveraged Funds — read it as directional, not identical.</li>
+        <li><strong>Some currencies have no contract.</strong> NOK, for instance,
+          simply isn't reported.</li>
+      </ul>
+      <p class="lead" style="margin-top:8px">Use it as a <em>risk and context</em>
+        layer that makes a rate or macro view sharper — never as a standalone
+        trading system.</p>
+    </div>
+  </section>
+
+  <section id="use">
+    <p class="eyebrow"><span class="num">10</span> The tool</p>
+    <div class="col">
+      <h2 class="head">Generating the report</h2>
+      <ol class="steps">
+        <li>Open the dashboard's <b>🔒 Private</b> tab (local, or unlock it online
+          with your password).</li>
+        <li>Switch the toggle to <b>📋 COT Report</b>. The engine pulls the latest
+          weekly data for ten currencies and computes every metric above.</li>
+        <li>Read <b>top-down</b>: the carry stress and macro stance first, then the
+          positioning table, then each currency's scenario and bias.</li>
+        <li>Export a shareable desk note with <b>Download report (Markdown)</b>, or
+          the raw figures as <b>JSON</b>.</li>
+        <li>Optional: flip <b>✨ Polish with Claude</b> for a written strategist
+          narrative — grounded strictly in these numbers, adding no new data.</li>
+      </ol>
+      <p>Everything in the report is reproducible from the CFTC feed and the
+        formulas on this page — no black box.</p>
+    </div>
+  </section>
+
+  <section id="reading">
+    <p class="eyebrow"><span class="num">11</span> The theory</p>
+    <div class="col">
+      <h2 class="head">Who to read to go deeper</h2>
+      <p>The methods on this page didn't appear from nowhere. The percentile is
+        Briese's COT Index; the z-score is Upperman's statistical approach; the
+        "follow the smart money" instinct is Williams. Start here.</p>
+    </div>
+    <div class="refs">
+      <div class="ref">
+        <div class="rtop">
+          <span class="author">Stephen Briese</span><span class="year">2008</span>
+          <span class="tagr">The percentile method</span>
+        </div>
+        <div class="title-w">The Commitments of Traders Bible: How To Profit from Insider Market Intelligence</div>
+        <p>Originated the <strong>COT Index</strong> — normalising net positioning
+          to a 0–100 percentile over a lookback window. This is exactly the metric
+          the report leads with. The most direct source for how we read extremes.</p>
+      </div>
+      <div class="ref">
+        <div class="rtop">
+          <span class="author">Larry Williams</span><span class="year">2005</span>
+          <span class="tagr">The classic</span>
+        </div>
+        <div class="title-w">Trade Stocks &amp; Commodities with the Insiders: Secrets of the COT Report</div>
+        <p>The book that popularised COT analysis for traders. Best for the
+          intuition — <em>who</em> the players are and why following the
+          professional money (and fading the crowd) can pay. Start here for the
+          mental model.</p>
+      </div>
+      <div class="ref">
+        <div class="rtop">
+          <span class="author">Floyd Upperman</span><span class="year">2006</span>
+          <span class="tagr">The statistical approach</span>
+        </div>
+        <div class="title-w">Commitments of Traders: Strategies for Tracking the Market and Trading Profitably</div>
+        <p>Builds a rigorous, standard-deviation-based framework for spotting
+          significant positioning shifts — the lineage of the <strong>z-score</strong>
+          the report uses. For readers who want the quantitative version.</p>
+      </div>
+      <div class="ref">
+        <div class="rtop">
+          <span class="author">Thomas Klitgaard &amp; Laura Weir</span><span class="year">2004</span>
+          <span class="tagr">Academic · FX</span>
+        </div>
+        <div class="title-w">Exchange Rate Changes and Net Positions of Speculators in the Futures Market — FRBNY Economic Policy Review</div>
+        <p>The key peer-reviewed study for the FX angle: weekly changes in
+          speculative net positions move <em>with</em> exchange rates in the same
+          week. The honest, evidence-based case for what positioning does and
+          doesn't predict.</p>
+      </div>
+      <div class="ref">
+        <div class="rtop">
+          <span class="author">U.S. CFTC</span><span class="year">primary source</span>
+          <span class="tagr">The data itself</span>
+        </div>
+        <div class="title-w">Commitments of Traders — Explanatory Notes &amp; the Traders in Financial Futures report</div>
+        <p>The official definitions of every trader category and column. Read the
+          TFF explanatory notes once so you know precisely what "Leveraged Funds"
+          and "Dealers" include. Free at <span class="mono">cftc.gov</span>.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <hr class="rule" style="margin-bottom:24px">
+    <p>A companion to the Macro Intelligence Dashboard's COT Report. Educational
+      material on market structure and positioning analysis — <strong>not investment
+      advice</strong>. Data: CFTC Commitments of Traders (public, weekly). Built by
+      Cristopher Astur.</p>
+  </div>
+</footer>
