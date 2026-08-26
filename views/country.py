@@ -141,7 +141,7 @@ def _panel_curve(code: str, api_key: str) -> None:
             st.info(f"No free 10Y series for {c.name}.")
         else:
             st.plotly_chart(_area(s, "10Y sovereign yield (%)", 340),
-                            use_container_width=True, key=f"cd_{code}_y10")
+                            use_container_width=True, key=f"cd_{code}_y10_curve")
         st.caption(
             f"Only the US has a full free daily par curve (3M→30Y on FRED). For "
             f"{c.name} we show the 10Y history; a 2Y/curve-slope and a debt "
