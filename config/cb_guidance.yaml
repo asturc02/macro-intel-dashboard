@@ -1,0 +1,21 @@
+# Hand-maintained central-bank guidance — update after each decision.
+#
+# guidance: hawkish | neutral | dovish  (sets the one-line bias tag on the board)
+# last_move: short text of the most recent decision (size + month)
+# vote:      vote split if the bank publishes one (optional)
+# note:      one-line forward-guidance summary (optional)
+#
+# These are editorial judgements, not data. Keep them honest and current.
+
+USD: {guidance: neutral,  last_move: "+0.25 (Sep)", vote: "9-3", note: "Data-dependent; QT ongoing."}
+EUR: {guidance: neutral,  last_move: "+0.50 (Sep)", note: "At/near terminal; watching services inflation."}
+GBP: {guidance: hawkish,  last_move: "+0.25 (Nov)", vote: "6-3", note: "Sticky services CPI keeps a hiking bias."}
+JPY: {guidance: hawkish,  last_move: "+0.25 (Jan)", note: "Gradual normalisation; next hike data-dependent."}
+CHF: {guidance: neutral,  last_move: "hold (Sep)",  note: "Low inflation; room to ease if CHF strengthens."}
+CAD: {guidance: neutral,  last_move: "+0.25 (Oct)", note: "Balancing growth vs above-target inflation."}
+AUD: {guidance: hawkish,  last_move: "+0.25 (Nov)", note: "Cash rate 4.85; inflation above band."}
+NZD: {guidance: dovish,   last_move: "-0.25 (Oct)", note: "OCR 3.00; easing cycle underway."}
+NOK: {guidance: neutral,  last_move: "+0.25 (Sep)", note: "Holding restrictive; krone-sensitive."}
+SEK: {guidance: neutral,  last_move: "+0.25 (Nov)", note: "Near neutral after the hiking cycle."}
+BRL: {guidance: hawkish,  last_move: "hold (Dec)",  note: "Selic high to anchor inflation expectations."}
+ARS: {guidance: dovish,   last_move: "cuts (2026)", note: "Disinflation path; deposit-rate proxy falling."}

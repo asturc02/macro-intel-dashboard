@@ -342,6 +342,34 @@ FLAGS: dict[str, str] = {
 COUNTRY_BY_CODE: dict[str, Country] = {c.code: c for c in COUNTRIES}
 BASE_COUNTRY: str = "US"  # carry / differentials are measured against the USD leg
 
+# --- Central-bank board registry (Section 2A) -------------------------------
+# One entry per bank, in display order: the full G10 plus BRL and ARS. Where a
+# COUNTRIES entry already exists it is reused (``country`` code) for CPI/target;
+# CHF and SEK are board-only for now (their own bank/target/CPI series), to be
+# promoted to full COUNTRIES entries in a later coverage step. ``two_year`` is a
+# daily 2Y-yield FRED series for the expected-path proxy (2Y − policy); only the
+# US has a clean free daily 2Y, so the others are ``None`` (shown n/a).
+CB_BOARD: tuple[dict, ...] = (
+    {"currency": "USD", "country": "US", "two_year": "DGS2"},
+    {"currency": "EUR", "country": "EA"},
+    {"currency": "GBP", "country": "GB"},
+    {"currency": "JPY", "country": "JP"},
+    {"currency": "CHF", "country": None, "bank": "Swiss National Bank",
+     "target": 1.0, "cpi_series": "CPALTT01CHM659N"},
+    {"currency": "CAD", "country": "CA"},
+    {"currency": "AUD", "country": "AU"},
+    {"currency": "NZD", "country": "NZ"},
+    {"currency": "NOK", "country": "NO"},
+    {"currency": "SEK", "country": None, "bank": "Sveriges Riksbank",
+     "target": 2.0, "cpi_series": "CPALTT01SEM659N"},
+    {"currency": "BRL", "country": "BR"},
+    {"currency": "ARS", "country": "AR"},
+)
+
+# Hand-maintained central-bank YAMLs (Section 2A/2F).
+CB_GUIDANCE_YAML: Path = BASE_DIR / "config" / "cb_guidance.yaml"
+CB_CALENDAR_YAML: Path = BASE_DIR / "config" / "cb_calendar.yaml"
+
 # --- Carry-pair monitor (Module A+) -----------------------------------------
 # Classic FX carry pairs: go long the (usually higher-yielding) base leg funded
 # by shorting the quote leg. Each entry is a (long_code, short_code) pair of

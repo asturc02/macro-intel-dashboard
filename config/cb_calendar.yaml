@@ -1,0 +1,53 @@
+# Hand-maintained central-bank meeting calendar (ISO dates, ascending).
+#
+# ⚠️ PLACEHOLDER DATES — verify each against the bank's official 2026-2027
+# schedule and keep current. The board shows the next date after today and the
+# days until; past dates are ignored. Decision days only (not minutes/speeches).
+
+USD:  # FOMC
+  - 2026-12-16
+  - 2027-01-27
+  - 2027-03-17
+  - 2027-04-28
+EUR:  # ECB Governing Council
+  - 2026-12-17
+  - 2027-02-04
+  - 2027-03-18
+GBP:  # BoE MPC
+  - 2026-12-18
+  - 2027-02-05
+  - 2027-03-19
+JPY:  # BoJ
+  - 2026-12-19
+  - 2027-01-23
+  - 2027-03-19
+CHF:  # SNB (quarterly)
+  - 2026-12-11
+  - 2027-03-19
+  - 2027-06-18
+CAD:  # BoC
+  - 2027-01-21
+  - 2027-03-04
+  - 2027-04-15
+AUD:  # RBA
+  - 2026-12-09
+  - 2027-02-03
+  - 2027-03-17
+NZD:  # RBNZ
+  - 2027-02-25
+  - 2027-04-08
+  - 2027-05-27
+NOK:  # Norges Bank
+  - 2026-12-18
+  - 2027-01-29
+  - 2027-03-26
+SEK:  # Riksbank
+  - 2026-12-17
+  - 2027-02-12
+  - 2027-03-26
+BRL:  # BCB Copom
+  - 2027-01-27
+  - 2027-03-17
+  - 2027-05-05
+ARS:  # BCRA (no fixed schedule)
+  - 2027-01-15
