@@ -17,6 +17,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 import pandas as pd
+import streamlit as st
 import yaml
 
 import config
@@ -163,3 +164,9 @@ def build_board(api_key: str) -> pd.DataFrame:
             "Freshness": _freshness(pr, today),
         })
     return pd.DataFrame(rows)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_board(api_key: str) -> pd.DataFrame:
+    """Cached central-bank board (one network fan-out per cache lifetime)."""
+    return build_board(api_key)

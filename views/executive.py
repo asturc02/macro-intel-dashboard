@@ -14,7 +14,7 @@ import config
 import fred
 
 from data_engine import clean_stance, explorer_series
-from views import calendar_view, health, regime
+from views import calendar_view, cb_board, health, regime
 
 # Snapshot column -> Executive-table display label. Order defines column order.
 _COLUMNS: list[tuple[str, str]] = [
@@ -131,11 +131,14 @@ def render(snap: pd.DataFrame, api_key: str) -> None:
         api_key: Resolved FRED key.
     """
     st.subheader("Executive overview")
-    overview, regime_t, calendar_t, health_t = st.tabs(
-        ["📊 Board", "🧭 Regime map", "📅 US calendar", "🩺 Data health"]
+    overview, banks_t, regime_t, calendar_t, health_t = st.tabs(
+        ["📊 Board", "🏛️ Central banks", "🧭 Regime map", "📅 US calendar",
+         "🩺 Data health"]
     )
     with overview:
         _overview(snap, api_key)
+    with banks_t:
+        cb_board.render(api_key)
     with regime_t:
         regime.render(api_key)
     with calendar_t:
