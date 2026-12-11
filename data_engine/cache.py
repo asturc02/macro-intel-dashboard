@@ -170,6 +170,7 @@ def _nat(name: str) -> pd.Series:
         "br_ipca_yoy": national.br_ipca_yoy,
         "br_unemployment": national.br_unemployment,
         "ca_cpi_yoy": national.ca_cpi_yoy,
+        "ca_unemployment": national.ca_unemployment,
         "no_cpi_yoy": national.no_cpi_yoy,
         "gb_cpi_yoy": national.gb_cpi_yoy,
         "ar_cpi_yoy": national.ar_cpi_yoy,
@@ -177,17 +178,19 @@ def _nat(name: str) -> pd.Series:
         "ar_unemployment": national.ar_unemployment,
         "jp_cpi_yoy": national.jp_cpi_yoy,
         "nz_cpi_yoy": national.nz_cpi_yoy,
+        "au_cpi_yoy": national.au_cpi_yoy,
     }[name]()
 
 
 # (country_code, metric) -> a zero-arg callable returning the override Series.
 # These replace stale/missing FRED series with authoritative national sources.
 NATIONAL_OVERRIDES: dict[tuple[str, str], object] = {
-    ("AU", "cpi_yoy"): get_au_cpi_yoy,
+    ("AU", "cpi_yoy"): lambda: _nat("au_cpi_yoy"),
     ("BR", "policy_rate"): lambda: _nat("br_selic"),
     ("BR", "cpi_yoy"): lambda: _nat("br_ipca_yoy"),
     ("BR", "unemployment"): lambda: _nat("br_unemployment"),
     ("CA", "cpi_yoy"): lambda: _nat("ca_cpi_yoy"),
+    ("CA", "unemployment"): lambda: _nat("ca_unemployment"),
     ("NO", "cpi_yoy"): lambda: _nat("no_cpi_yoy"),
     ("GB", "cpi_yoy"): lambda: _nat("gb_cpi_yoy"),
     ("AR", "cpi_yoy"): lambda: _nat("ar_cpi_yoy"),
@@ -199,12 +202,13 @@ NATIONAL_OVERRIDES: dict[tuple[str, str], object] = {
 
 # Human-readable source labels for the Data Health panel.
 SOURCE_LABEL: dict[tuple[str, str], str] = {
-    ("AU", "cpi_yoy"): "ABS (SDMX)",
-    ("BR", "policy_rate"): "BCB Selic (SGS 432)",
+    ("AU", "cpi_yoy"): "OECD SDMX (ABS dataflow dead)",
+    ("BR", "policy_rate"): "BCB Selic (SGS 432, future-clamped)",
     ("BR", "cpi_yoy"): "IBGE IPCA",
-    ("BR", "unemployment"): "IBGE PNAD",
+    ("BR", "unemployment"): "IBGE PNAD mensal (6381)",
     ("CA", "cpi_yoy"): "StatCan (v41690973)",
-    ("NO", "cpi_yoy"): "SSB (03013)",
+    ("CA", "unemployment"): "StatCan LFS (v2062815)",
+    ("NO", "cpi_yoy"): "OECD SDMX (SSB 03013 retired)",
     ("GB", "cpi_yoy"): "ONS (D7G7)",
     ("AR", "cpi_yoy"): "INDEC (datos.gob.ar)",
     ("AR", "policy_rate"): "BCRA 30d deposit (ArgentinaDatos)",
@@ -253,10 +257,9 @@ def warm_cache(api_key: str) -> None:
             pool.submit(get_cross_spot, base, quote)
         for _name, rid, _tier in config.KEY_RELEASES:
             pool.submit(get_release_dates, rid, api_key)
-        pool.submit(get_au_cpi_yoy)  # ABS national CPI (Australia)
         nat_names = ["br_selic", "br_ipca_yoy", "br_unemployment", "ca_cpi_yoy",
-                     "no_cpi_yoy", "gb_cpi_yoy", "ar_cpi_yoy", "ar_policy_rate",
-                     "ar_unemployment", "nz_cpi_yoy"]
+                     "ca_unemployment", "no_cpi_yoy", "gb_cpi_yoy", "ar_cpi_yoy",
+                     "ar_policy_rate", "ar_unemployment", "nz_cpi_yoy", "au_cpi_yoy"]
         if config.ESTAT_APP_ID:
             nat_names.append("jp_cpi_yoy")
         for nat_name in nat_names:

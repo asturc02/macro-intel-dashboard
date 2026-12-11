@@ -22,6 +22,7 @@ import pandas as pd
 import requests
 
 import config
+from core.validation import drop_future
 
 _HEADERS: dict[str, str] = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _OECD_PRICES: str = (
@@ -58,7 +59,11 @@ def br_selic() -> pd.Series:
             vals.append(float(r["valor"]))
         except (KeyError, ValueError, TypeError):
             continue
-    return pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
+    series = pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
+    # SGS 432 carries the next Copom target with its *forward effective date*
+    # (e.g. a 2027-01 row dated today), which would otherwise show as the "as of".
+    # Clamp to today so the displayed rate is the one actually in effect now.
+    return drop_future(series)
 
 
 def _ibge(aggregate: int, variable: int) -> pd.Series:
@@ -94,8 +99,12 @@ def br_ipca_yoy() -> pd.Series:
 
 
 def br_unemployment() -> pd.Series:
-    """Brazil unemployment rate (%) via IBGE PNAD Contínua aggregate 4099."""
-    return _ibge(4099, 4099)
+    """Brazil unemployment rate (%) via IBGE PNAD Contínua **monthly** aggregate 6381.
+
+    Aggregate 4099 is the quarterly PNAD table and lagged ~9 months; 6381 is the
+    monthly ("trimestre móvel") series, which is current.
+    """
+    return _ibge(6381, 4099)
 
 
 # --- Canada -----------------------------------------------------------------
@@ -120,6 +129,32 @@ def ca_cpi_yoy() -> pd.Series:
             continue
     index = pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
     return (index.pct_change(12) * 100.0).dropna()
+
+
+def ca_unemployment() -> pd.Series:
+    """Canada unemployment rate (%, SA, 15+), monthly, via StatCan LFS v2062815.
+
+    FRED's OECD-mirrored series lags; the StatCan Labour Force Survey vector is
+    the authoritative monthly figure and is already a rate (no transform).
+    """
+    url = ("https://www150.statcan.gc.ca/t1/wds/rest/"
+           "getDataFromVectorsAndLatestNPeriods")
+    try:
+        resp = requests.post(
+            url, headers={"Content-Type": "application/json"},
+            json=[{"vectorId": 2062815, "latestN": 60}], timeout=_T,
+        )
+        points = resp.json()[0]["object"]["vectorDataPoint"]
+    except (requests.RequestException, ValueError, KeyError, IndexError):
+        return _empty()
+    dates, vals = [], []
+    for p in points:
+        try:
+            dates.append(pd.Timestamp(p["refPer"]))
+            vals.append(float(p["value"]))
+        except (KeyError, ValueError, TypeError):
+            continue
+    return pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
 
 
 # --- United Kingdom ---------------------------------------------------------
@@ -285,20 +320,44 @@ def jp_cpi_yoy() -> pd.Series:
     return pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
 
 
-# --- New Zealand ------------------------------------------------------------
-def nz_cpi_yoy() -> pd.Series:
-    """New Zealand all-items CPI YoY %, from the OECD SDMX API (no key).
+# --- OECD SDMX prices (shared helper for AU / NZ / NO) -----------------------
+_OECD_WANT: dict[str, str] = {
+    "MEASURE": "CPI", "EXPENDITURE": "_T", "UNIT_MEASURE": "PA",
+    "TRANSFORMATION": "GY",  # year-on-year growth -> the value is already YoY %
+}
+_Q_MONTH: dict[str, str] = {"1": "01", "2": "04", "3": "07", "4": "10"}
 
-    NZ CPI is quarterly and FRED's mirror is stale, so this hits the OECD prices
-    dataflow directly. It queries the NZ quarterly block and filters to
-    MEASURE=CPI, EXPENDITURE=_T (all items), UNIT_MEASURE=PA, TRANSFORMATION=GY
-    (year-on-year growth) — the value is already YoY.
+
+def _parse_oecd_period(period: str) -> pd.Timestamp | None:
+    """Parse an OECD period id ('2026-Q2' or '2026-07') to a period-start date."""
+    try:
+        if "-Q" in period:
+            year, quarter = period.split("-Q")
+            return pd.Timestamp(f"{year}-{_Q_MONTH[quarter]}-01")
+        if len(period) == 7 and period[4] == "-":  # monthly, '2026-07'
+            return pd.Timestamp(f"{period}-01")
+    except (ValueError, KeyError, TypeError):
+        return None
+    return None
+
+
+def _oecd_cpi_yoy(ref_area: str, freq: str) -> pd.Series:
+    """All-items CPI YoY % for an economy from the OECD SDMX prices dataflow.
+
+    Keyless and uniform; used where the national source is dead or frozen
+    (Australia's ABS quarterly dataflow, Norway's retired SSB table) and for
+    quarterly-only New Zealand. Filters to the direct year-on-year growth measure
+    (TRANSFORMATION=GY), so the value needs no transform.
+
+    Args:
+        ref_area: OECD/ISO-3 area code ('AUS', 'NOR', 'NZL').
+        freq: 'M' (monthly) or 'Q' (quarterly).
 
     Returns:
-        A quarter-indexed YoY % Series, or empty on failure.
+        A date-indexed YoY % Series, or empty on failure.
     """
-    url = (_OECD_PRICES + "NZL.Q......"
-           "?startPeriod=2012-Q1&dimensionAtObservation=AllDimensions")
+    url = (_OECD_PRICES + f"{ref_area}.{freq}......"
+           "?startPeriod=2015&dimensionAtObservation=AllDimensions")
     headers = {"Accept": "application/vnd.sdmx.data+json", "User-Agent": "Mozilla/5.0"}
     try:
         payload = requests.get(url, headers=headers, timeout=_T).json()
@@ -306,63 +365,39 @@ def nz_cpi_yoy() -> pd.Series:
         observations = payload["data"]["dataSets"][0]["observations"]
     except (requests.RequestException, ValueError, KeyError, IndexError):
         return _empty()
-
     ids = [d["id"] for d in dims]
     codes = [[v["id"] for v in d["values"]] for d in dims]
     try:
-        pos = {k: ids.index(k) for k in ("MEASURE", "EXPENDITURE", "UNIT_MEASURE",
-                                         "TRANSFORMATION", "TIME_PERIOD")}
+        pos = {k: ids.index(k) for k in (*_OECD_WANT, "TIME_PERIOD")}
     except ValueError:
         return _empty()
-    want = {"MEASURE": "CPI", "EXPENDITURE": "_T",
-            "UNIT_MEASURE": "PA", "TRANSFORMATION": "GY"}
-    q_month = {"1": "01", "2": "04", "3": "07", "4": "10"}
-
     dates, vals = [], []
     for key, value in observations.items():
         idx = [int(x) for x in key.split(":")]
-        if not all(codes[pos[dim]][idx[pos[dim]]] == code for dim, code in want.items()):
+        if not all(codes[pos[d]][idx[pos[d]]] == c for d, c in _OECD_WANT.items()):
             continue
-        period = codes[pos["TIME_PERIOD"]][idx[pos["TIME_PERIOD"]]]  # "2026-Q2"
+        ts = _parse_oecd_period(codes[pos["TIME_PERIOD"]][idx[pos["TIME_PERIOD"]]])
+        if ts is None:
+            continue
         try:
-            year, quarter = period.split("-Q")
-            dates.append(pd.Timestamp(f"{year}-{q_month[quarter]}-01"))
-            vals.append(float(value[0]))
-        except (ValueError, KeyError, TypeError):
+            val = float(value[0])
+        except (ValueError, TypeError, IndexError):
             continue
+        dates.append(ts)
+        vals.append(val)
     return pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
 
 
-# --- Norway -----------------------------------------------------------------
+def au_cpi_yoy() -> pd.Series:
+    """Australia all-items CPI YoY % (OECD SDMX; the ABS quarterly dataflow died)."""
+    return _oecd_cpi_yoy("AUS", "Q")
+
+
+def nz_cpi_yoy() -> pd.Series:
+    """New Zealand all-items CPI YoY % (OECD SDMX; quarterly)."""
+    return _oecd_cpi_yoy("NZL", "Q")
+
+
 def no_cpi_yoy() -> pd.Series:
-    """Norway all-items CPI YoY %, derived from the SSB index (table 03013)."""
-    query = {
-        "query": [
-            {"code": "Konsumgrp",
-             "selection": {"filter": "vs:CoiCop2016niva1", "values": ["TOTAL"]}},
-            {"code": "ContentsCode",
-             "selection": {"filter": "item", "values": ["KpiIndMnd"]}},
-        ],
-        "response": {"format": "json-stat2"},
-    }
-    try:
-        resp = requests.post("https://data.ssb.no/api/v0/en/table/03013/",
-                             json=query, headers=_HEADERS, timeout=_T)
-        payload = resp.json()
-        idx_map = payload["dimension"]["Tid"]["category"]["index"]
-        values = payload["value"]
-    except (requests.RequestException, ValueError, KeyError):
-        return _empty()
-    periods = sorted(idx_map, key=lambda k: idx_map[k])
-    dates, vals = [], []
-    for period, value in zip(periods, values):
-        if value is None:
-            continue
-        try:  # SSB month code like "2025M12"
-            year, month = period.split("M")
-            dates.append(pd.Timestamp(f"{year}-{month}-01"))
-            vals.append(float(value))
-        except (ValueError, TypeError):
-            continue
-    index = pd.Series(vals, index=pd.DatetimeIndex(dates)).sort_index()
-    return (index.pct_change(12) * 100.0).dropna()
+    """Norway all-items CPI YoY % (OECD SDMX; the SSB 03013 table retired at 2025M12)."""
+    return _oecd_cpi_yoy("NOR", "M")
