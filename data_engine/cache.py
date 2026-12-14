@@ -21,6 +21,7 @@ import config
 import fred
 import fx
 import national
+from providers import central_banks
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
@@ -163,6 +164,16 @@ def get_usd_pair(currency: str) -> pd.Series:
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_cb_history(currency: str, api_key: str = "") -> pd.Series:
+    """Cached actual policy-rate history from a central bank's own feed.
+
+    Keyless for EUR/GBP/CAD/NOK/SEK; the FRED key is only needed for USD. Returns
+    empty on failure, so :func:`metric_series` falls back to the OECD proxy.
+    """
+    return central_banks.policy_rate_history(currency, api_key or None)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
 def _nat(name: str) -> pd.Series:
     """Cached dispatch to a national-source function by name."""
     return {
@@ -185,6 +196,14 @@ def _nat(name: str) -> pd.Series:
 # (country_code, metric) -> a zero-arg callable returning the override Series.
 # These replace stale/missing FRED series with authoritative national sources.
 NATIONAL_OVERRIDES: dict[tuple[str, str], object] = {
+    # Actual policy rates from each central bank's own feed (keyless), replacing
+    # the lagging OECD monthly proxies. US stays on DFEDTARU (already actual);
+    # JP/AU/NZ have no free history feed (patched at the current level in the
+    # snapshot from config/cb_rates.yaml).
+    ("EA", "policy_rate"): lambda: get_cb_history("EUR"),
+    ("GB", "policy_rate"): lambda: get_cb_history("GBP"),
+    ("CA", "policy_rate"): lambda: get_cb_history("CAD"),
+    ("NO", "policy_rate"): lambda: get_cb_history("NOK"),
     ("AU", "cpi_yoy"): lambda: _nat("au_cpi_yoy"),
     ("BR", "policy_rate"): lambda: _nat("br_selic"),
     ("BR", "cpi_yoy"): lambda: _nat("br_ipca_yoy"),
@@ -202,6 +221,10 @@ NATIONAL_OVERRIDES: dict[tuple[str, str], object] = {
 
 # Human-readable source labels for the Data Health panel.
 SOURCE_LABEL: dict[tuple[str, str], str] = {
+    ("EA", "policy_rate"): "ECB Data Portal (DFR)",
+    ("GB", "policy_rate"): "BoE IADB (IUDBEDR)",
+    ("CA", "policy_rate"): "BoC Valet (V39079)",
+    ("NO", "policy_rate"): "Norges Bank (KPRA)",
     ("AU", "cpi_yoy"): "OECD SDMX (ABS dataflow dead)",
     ("BR", "policy_rate"): "BCB Selic (SGS 432, future-clamped)",
     ("BR", "cpi_yoy"): "IBGE IPCA",
@@ -264,3 +287,5 @@ def warm_cache(api_key: str) -> None:
             nat_names.append("jp_cpi_yoy")
         for nat_name in nat_names:
             pool.submit(_nat, nat_name)
+        for cb_ccy in ("EUR", "GBP", "CAD", "NOK"):  # actual CB rate histories
+            pool.submit(get_cb_history, cb_ccy)

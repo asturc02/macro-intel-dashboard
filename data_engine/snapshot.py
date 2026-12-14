@@ -25,6 +25,26 @@ from data_engine.cache import (
     get_series,
     metric_series,
 )
+from providers import central_banks
+
+# Currencies whose actual policy rate has no free history feed (RBA/RBNZ blocked,
+# BoJ fragile, SNB pending): their current level is taken from the maintained
+# config/cb_rates.yaml instead of the stale OECD proxy.
+_YAML_ONLY_RATES: frozenset[str] = frozenset({"JPY", "AUD", "NZD", "CHF"})
+
+
+def _current_policy(currency: str, proxy_latest: float | None) -> float | None:
+    """Prefer the maintained actual rate for feed-less banks; else the series value.
+
+    For USD/EUR/GBP/CAD/NOK (live feeds) and BR/AR (Selic/BCRA overrides) the
+    series value already *is* the actual rate, so it passes through. Only the
+    YAML-only banks (JPY/AUD/NZD/CHF) are patched to their maintained level.
+    """
+    if currency in _YAML_ONLY_RATES:
+        manual = central_banks._from_yaml(currency).rate
+        if manual is not None:
+            return manual
+    return proxy_latest
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
@@ -43,12 +63,14 @@ def build_snapshot(api_key: str) -> pd.DataFrame:
         A DataFrame indexed by country code with one row per economy.
     """
     us = config.COUNTRY_BY_CODE[config.BASE_COUNTRY]
-    us_policy = fred.latest(metric_series(us, "policy_rate", api_key))[1]
+    us_policy = _current_policy(
+        us.currency, fred.latest(metric_series(us, "policy_rate", api_key))[1])
     us_y10 = fred.latest(metric_series(us, "y10", api_key))[1]
 
     rows: list[dict] = []
     for c in config.COUNTRIES:
-        policy = fred.latest(metric_series(c, "policy_rate", api_key))[1]
+        policy = _current_policy(
+            c.currency, fred.latest(metric_series(c, "policy_rate", api_key))[1])
         cpi = fred.latest(metric_series(c, "cpi_yoy", api_key))[1]
         unemp = fred.latest(metric_series(c, "unemployment", api_key))[1]
         y10 = fred.latest(metric_series(c, "y10", api_key))[1]
