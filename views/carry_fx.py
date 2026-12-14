@@ -17,7 +17,7 @@ import config
 import metrics
 import utils
 from data_engine import get_cross_spot, get_cross_vol
-from views import positioning, zscores
+from views import fx_rates, positioning, zscores
 from views.chrome import private_access
 from views.theme import style_fig
 
@@ -200,7 +200,7 @@ def render(snap: pd.DataFrame, api_key: str) -> None:
     """
     st.subheader("Carry trade & FX analytics")
 
-    labels = ["💱 Carry", "📏 Spread z-scores"]
+    labels = ["💱 Carry", "🌐 FX & rates", "📏 Spread z-scores"]
     unlocked = private_access()
     if unlocked:
         labels.append("🔒 Positioning (COT)")
@@ -208,7 +208,9 @@ def render(snap: pd.DataFrame, api_key: str) -> None:
     with subtabs[0]:
         _carry_section(snap)
     with subtabs[1]:
+        fx_rates.render(snap, api_key)
+    with subtabs[2]:
         zscores.render(api_key)
     if unlocked:
-        with subtabs[2]:
+        with subtabs[3]:
             positioning.render()

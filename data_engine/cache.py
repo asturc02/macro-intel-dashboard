@@ -164,6 +164,15 @@ def get_usd_pair(currency: str) -> pd.Series:
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_fx_history(currency: str, days: int = config.FX_HISTORY_DAYS) -> pd.Series:
+    """Cached multi-year daily USD/<currency> spot history (for the FX beta panel).
+
+    Units of ``currency`` per 1 USD; empty for USD or on failure.
+    """
+    return fx.fetch_usd_pair(currency, days=days)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
 def get_cb_history(currency: str, api_key: str = "") -> pd.Series:
     """Cached actual policy-rate history from a central bank's own feed.
 
@@ -289,3 +298,8 @@ def warm_cache(api_key: str) -> None:
             pool.submit(_nat, nat_name)
         for cb_ccy in ("EUR", "GBP", "CAD", "NOK"):  # actual CB rate histories
             pool.submit(get_cb_history, cb_ccy)
+        for _label, sid, _note in config.DOLLAR_INDICES:  # dollar indices (daily)
+            pool.submit(get_series, sid, api_key, None)
+        for c in config.COUNTRIES:  # multi-year FX history for the rate-diff beta
+            if c.currency != "USD" and not c.is_emerging:
+                pool.submit(get_fx_history, c.currency)

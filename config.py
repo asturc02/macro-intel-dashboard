@@ -149,6 +149,25 @@ US_CURVE_ORDER: tuple[str, ...] = ("3M", "1Y", "2Y", "5Y", "10Y", "20Y", "30Y")
 SPREAD_10Y_2Y: str = "T10Y2Y"
 SPREAD_10Y_3M: str = "T10Y3M"
 
+# --- Trade-weighted US dollar indices (FRED, daily, free) -------------------
+# The ICE "DXY" is a licensed index with no free series; the Federal Reserve's
+# own trade-weighted dollar indices are the free, official equivalent. Each
+# entry: (label, FRED series ID, note). Jan-2006 = 100.
+DOLLAR_INDICES: tuple[tuple[str, str, str], ...] = (
+    ("Broad", "DTWEXBGS",
+     "Nominal broad US dollar index — all trading partners (Fed H.10)."),
+    ("Advanced economies", "DTWEXAFEGS",
+     "Major advanced-economy currencies (Fed H.10) — closest to the ICE DXY."),
+)
+
+# --- Rate-differential ↔ FX panel (Section 2D) ------------------------------
+# Window (years) of monthly history used for the 10Y-vs-US differential z-score
+# and the appreciation-vs-rate-diff beta regression.
+FX_RATE_WINDOW_YEARS: int = 3
+# Calendar days of daily FX history to pull for the monthly beta regression
+# (~3y + buffer). Frankfurter serves business-daily ECB reference rates.
+FX_HISTORY_DAYS: int = 1200
+
 # --- Z-score spread monitor -------------------------------------------------
 # Key macro spreads whose richness/cheapness we gauge with a rolling z-score:
 # how many standard deviations the current level sits from its own recent
