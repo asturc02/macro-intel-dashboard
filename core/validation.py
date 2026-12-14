@@ -95,8 +95,12 @@ def validate_series(
     if series is None or series.empty:
         return Check(status=BROKEN, messages=["no data returned"])
 
-    as_of = series.index.max()
-    value = float(series.loc[as_of]) if pd.notna(series.loc[as_of]) else None
+    # Sort defensively and read the latest by position: ``loc[max]`` would return
+    # a Series (not a scalar) when the index has duplicate dates.
+    series = series.sort_index()
+    as_of = series.index[-1]
+    last_val = series.iloc[-1]
+    value = float(last_val) if pd.notna(last_val) else None
     age_days = int((today - as_of.normalize()).days)
     check = Check(status=OK, as_of=as_of, age_days=age_days, value=value)
 

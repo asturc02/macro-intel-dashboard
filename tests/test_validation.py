@@ -57,6 +57,15 @@ def test_empty_is_broken() -> None:
     assert check.status == v.BROKEN
 
 
+def test_duplicate_latest_date_is_handled() -> None:
+    # A duplicated max date must not raise (loc[max] would return a Series).
+    idx = pd.to_datetime(["2026-10-01", "2026-11-01", "2026-11-01"])
+    s = pd.Series([3.0, 3.1, 3.1], index=idx)
+    check = v.validate_series(s, cadence="monthly", lag_days=20, today=TODAY)
+    assert check.value == 3.1
+    assert check.status == v.OK
+
+
 def test_drop_future_clamps_to_today() -> None:
     idx = pd.to_datetime(["2026-12-01", "2026-12-10", "2027-01-27"])
     s = pd.Series([13.5, 13.75, 13.75], index=idx)
