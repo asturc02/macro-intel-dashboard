@@ -21,6 +21,7 @@ import config
 import fred
 import fx
 import national
+from providers import central_banks
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
@@ -163,6 +164,25 @@ def get_usd_pair(currency: str) -> pd.Series:
 
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_fx_history(currency: str, days: int = config.FX_HISTORY_DAYS) -> pd.Series:
+    """Cached multi-year daily USD/<currency> spot history (for the FX beta panel).
+
+    Units of ``currency`` per 1 USD; empty for USD or on failure.
+    """
+    return fx.fetch_usd_pair(currency, days=days)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
+def get_cb_history(currency: str, api_key: str = "") -> pd.Series:
+    """Cached actual policy-rate history from a central bank's own feed.
+
+    Keyless for EUR/GBP/CAD/NOK/SEK; the FRED key is only needed for USD. Returns
+    empty on failure, so :func:`metric_series` falls back to the OECD proxy.
+    """
+    return central_banks.policy_rate_history(currency, api_key or None)
+
+
+@st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner=False)
 def _nat(name: str) -> pd.Series:
     """Cached dispatch to a national-source function by name."""
     return {
@@ -170,6 +190,7 @@ def _nat(name: str) -> pd.Series:
         "br_ipca_yoy": national.br_ipca_yoy,
         "br_unemployment": national.br_unemployment,
         "ca_cpi_yoy": national.ca_cpi_yoy,
+        "ca_unemployment": national.ca_unemployment,
         "no_cpi_yoy": national.no_cpi_yoy,
         "gb_cpi_yoy": national.gb_cpi_yoy,
         "ar_cpi_yoy": national.ar_cpi_yoy,
@@ -177,17 +198,27 @@ def _nat(name: str) -> pd.Series:
         "ar_unemployment": national.ar_unemployment,
         "jp_cpi_yoy": national.jp_cpi_yoy,
         "nz_cpi_yoy": national.nz_cpi_yoy,
+        "au_cpi_yoy": national.au_cpi_yoy,
     }[name]()
 
 
 # (country_code, metric) -> a zero-arg callable returning the override Series.
 # These replace stale/missing FRED series with authoritative national sources.
 NATIONAL_OVERRIDES: dict[tuple[str, str], object] = {
-    ("AU", "cpi_yoy"): get_au_cpi_yoy,
+    # Actual policy rates from each central bank's own feed (keyless), replacing
+    # the lagging OECD monthly proxies. US stays on DFEDTARU (already actual);
+    # JP/AU/NZ have no free history feed (patched at the current level in the
+    # snapshot from config/cb_rates.yaml).
+    ("EA", "policy_rate"): lambda: get_cb_history("EUR"),
+    ("GB", "policy_rate"): lambda: get_cb_history("GBP"),
+    ("CA", "policy_rate"): lambda: get_cb_history("CAD"),
+    ("NO", "policy_rate"): lambda: get_cb_history("NOK"),
+    ("AU", "cpi_yoy"): lambda: _nat("au_cpi_yoy"),
     ("BR", "policy_rate"): lambda: _nat("br_selic"),
     ("BR", "cpi_yoy"): lambda: _nat("br_ipca_yoy"),
     ("BR", "unemployment"): lambda: _nat("br_unemployment"),
     ("CA", "cpi_yoy"): lambda: _nat("ca_cpi_yoy"),
+    ("CA", "unemployment"): lambda: _nat("ca_unemployment"),
     ("NO", "cpi_yoy"): lambda: _nat("no_cpi_yoy"),
     ("GB", "cpi_yoy"): lambda: _nat("gb_cpi_yoy"),
     ("AR", "cpi_yoy"): lambda: _nat("ar_cpi_yoy"),
@@ -199,12 +230,17 @@ NATIONAL_OVERRIDES: dict[tuple[str, str], object] = {
 
 # Human-readable source labels for the Data Health panel.
 SOURCE_LABEL: dict[tuple[str, str], str] = {
-    ("AU", "cpi_yoy"): "ABS (SDMX)",
-    ("BR", "policy_rate"): "BCB Selic (SGS 432)",
+    ("EA", "policy_rate"): "ECB Data Portal (DFR)",
+    ("GB", "policy_rate"): "BoE IADB (IUDBEDR)",
+    ("CA", "policy_rate"): "BoC Valet (V39079)",
+    ("NO", "policy_rate"): "Norges Bank (KPRA)",
+    ("AU", "cpi_yoy"): "OECD SDMX (ABS dataflow dead)",
+    ("BR", "policy_rate"): "BCB Selic (SGS 432, future-clamped)",
     ("BR", "cpi_yoy"): "IBGE IPCA",
-    ("BR", "unemployment"): "IBGE PNAD",
+    ("BR", "unemployment"): "IBGE PNAD mensal (6381)",
     ("CA", "cpi_yoy"): "StatCan (v41690973)",
-    ("NO", "cpi_yoy"): "SSB (03013)",
+    ("CA", "unemployment"): "StatCan LFS (v2062815)",
+    ("NO", "cpi_yoy"): "OECD SDMX (SSB 03013 retired)",
     ("GB", "cpi_yoy"): "ONS (D7G7)",
     ("AR", "cpi_yoy"): "INDEC (datos.gob.ar)",
     ("AR", "policy_rate"): "BCRA 30d deposit (ArgentinaDatos)",
@@ -253,11 +289,17 @@ def warm_cache(api_key: str) -> None:
             pool.submit(get_cross_spot, base, quote)
         for _name, rid, _tier in config.KEY_RELEASES:
             pool.submit(get_release_dates, rid, api_key)
-        pool.submit(get_au_cpi_yoy)  # ABS national CPI (Australia)
         nat_names = ["br_selic", "br_ipca_yoy", "br_unemployment", "ca_cpi_yoy",
-                     "no_cpi_yoy", "gb_cpi_yoy", "ar_cpi_yoy", "ar_policy_rate",
-                     "ar_unemployment", "nz_cpi_yoy"]
+                     "ca_unemployment", "no_cpi_yoy", "gb_cpi_yoy", "ar_cpi_yoy",
+                     "ar_policy_rate", "ar_unemployment", "nz_cpi_yoy", "au_cpi_yoy"]
         if config.ESTAT_APP_ID:
             nat_names.append("jp_cpi_yoy")
         for nat_name in nat_names:
             pool.submit(_nat, nat_name)
+        for cb_ccy in ("EUR", "GBP", "CAD", "NOK"):  # actual CB rate histories
+            pool.submit(get_cb_history, cb_ccy)
+        for _label, sid, _note in config.DOLLAR_INDICES:  # dollar indices (daily)
+            pool.submit(get_series, sid, api_key, None)
+        for c in config.COUNTRIES:  # multi-year FX history for the rate-diff beta
+            if c.currency != "USD" and not c.is_emerging:
+                pool.submit(get_fx_history, c.currency)

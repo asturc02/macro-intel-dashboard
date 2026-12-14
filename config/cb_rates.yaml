@@ -1,0 +1,36 @@
+# Manual fallback policy rates — maintained by hand.
+#
+# The app fetches the actual policy rate from each central bank's own free feed
+# where one exists (Fed, ECB, BoE, BoC, Norges Bank, Riksbank). For banks with no
+# free programmatic feed, it uses the values below instead. Update each after a
+# decision; `as_of` is the date of the last change.
+#
+# Blocked/absent free feeds (why these are manual):
+#   JPY — Bank of Japan has no clean free rate API (stat-search CSV is Shift-JIS, fragile)
+#   AUD — RBA statistics CSVs are CDN-blocked to programmatic access (HTTP 403)
+#   NZD — RBNZ data files are CDN-blocked to programmatic access (HTTP 403)
+#   CHF — SNB data-portal cube pending a reliable parser; manual until then
+
+JPY:
+  bank: Bank of Japan
+  rate: 0.50
+  as_of: 2026-01-24
+  note: Short-term policy rate (overnight call rate target).
+
+AUD:
+  bank: Reserve Bank of Australia
+  rate: 4.85
+  as_of: 2026-11-04
+  note: Cash rate target.
+
+NZD:
+  bank: Reserve Bank of New Zealand
+  rate: 3.00
+  as_of: 2026-10-08
+  note: Official Cash Rate (OCR).
+
+CHF:
+  bank: Swiss National Bank
+  rate: 0.50
+  as_of: 2026-09-25
+  note: SNB policy rate.
